@@ -1,0 +1,1940 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Spazio AR">
+<title>Spazio AR</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --A:#0A84FF;
+  --A2:#5AC8FA;
+  --A3:#64D2FF;
+  --G:#30D158;
+  --W:#FF9F0A;
+  --SB:env(safe-area-inset-bottom,0px);
+  --ST:env(safe-area-inset-top,44px);
+}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;
+  font-family:'Inter',-apple-system,sans-serif;
+  -webkit-font-smoothing:antialiased;touch-action:none;user-select:none}
+
+/* ── VIDEO + CANVAS ── */
+#video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+#cvD{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
+
+/* ── SCAN EFFECT ── */
+#scanLine{position:fixed;left:0;right:0;height:2px;z-index:2;pointer-events:none;
+  background:linear-gradient(90deg,transparent,var(--A2),transparent);
+  box-shadow:0 0 20px var(--A2),0 0 60px rgba(90,200,250,.3);
+  opacity:0;transition:opacity .3s}
+#scanLine.active{opacity:.7;animation:scanAnim 3s ease-in-out infinite}
+@keyframes scanAnim{0%{top:15%}50%{top:85%}100%{top:15%}}
+
+/* ── NAV ── */
+#nav{position:fixed;top:0;left:0;right:0;z-index:90;
+  padding:calc(var(--ST) + 8px) 16px 14px;
+  background:linear-gradient(180deg,rgba(0,0,0,.75) 0%,rgba(0,0,0,.3) 70%,transparent 100%);
+  display:flex;align-items:center;justify-content:space-between;gap:12px}
+#navBack{display:flex;align-items:center;gap:5px;background:none;border:none;
+  cursor:pointer;color:#fff;font-size:17px;font-weight:400;
+  font-family:'Inter',sans-serif;padding:6px 0;
+  -webkit-tap-highlight-color:transparent;flex-shrink:0}
+#navBack svg{width:9px;height:15px}
+#navBack:active{opacity:.5}
+#navC{text-align:center;flex:1}
+#navC h1{font-size:15px;font-weight:600;color:#fff;letter-spacing:-.3px}
+#navC p{font-size:12px;color:rgba(255,255,255,.55);margin-top:1px;font-weight:400}
+#navBadge{flex-shrink:0;background:rgba(10,132,255,.25);
+  border:1px solid rgba(10,132,255,.5);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  color:var(--A3);font-size:10px;font-weight:700;
+  padding:5px 11px;border-radius:100px;letter-spacing:1.2px}
+
+/* ── STATUS CHIP ── */
+#chip{position:fixed;top:calc(var(--ST) + 64px);
+  left:50%;transform:translateX(-50%);z-index:89;white-space:nowrap;
+  background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border-radius:100px;padding:6px 16px;
+  font-size:12px;font-weight:500;color:rgba(255,255,255,.85);
+  pointer-events:none;transition:opacity .5s}
+
+/* ── BOTTOM ── */
+#bot{position:fixed;bottom:0;left:0;right:0;z-index:90;
+  padding:0 16px calc(var(--SB) + 20px);
+  display:flex;flex-direction:column;align-items:center;gap:8px}
+
+#mainPill{
+  display:none;align-items:center;gap:12px;
+  padding:14px 22px;
+  background:var(--A);
+  border:none;border-radius:100px;
+  box-shadow:0 6px 28px rgba(10,132,255,.45),0 1px 0 rgba(255,255,255,.25) inset;
+  cursor:pointer;color:#fff;font-size:16px;font-weight:600;
+  max-width:380px;width:100%;
+  -webkit-tap-highlight-color:transparent;
+  animation:pIn .38s cubic-bezier(.34,1.56,.64,1) both}
+#mainPill.visible{display:flex}
+#mainPill:active{opacity:.82;transform:scale(.97)}
+#pillIcon{font-size:20px}
+#pillLabel{flex:1;letter-spacing:-.2px}
+#pill3d{font-size:10px;font-weight:700;letter-spacing:.8px;
+  background:rgba(255,255,255,.22);
+  border:1px solid rgba(255,255,255,.35);
+  color:#fff;padding:3px 9px;border-radius:100px;white-space:nowrap}
+#pillConf{font-size:12px;color:rgba(255,255,255,.65);font-weight:400}
+@keyframes pIn{from{opacity:0;transform:translateY(16px) scale(.88)}to{opacity:1;transform:none}}
+
+#secPills{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;
+  max-width:380px;width:100%}
+.spill{display:flex;align-items:center;gap:6px;
+  padding:8px 14px;
+  background:rgba(255,255,255,.18);
+  backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+  border:1px solid rgba(255,255,255,.32);
+  border-radius:100px;cursor:pointer;color:#fff;
+  font-size:13px;font-weight:500;
+  -webkit-tap-highlight-color:transparent;
+  animation:pIn .3s cubic-bezier(.34,1.56,.64,1) both}
+.spill:active{opacity:.7}
+
+#hint{background:rgba(0,0,0,.45);
+  backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+  border:1px solid rgba(255,255,255,.18);
+  border-radius:16px;padding:10px 18px;text-align:center;
+  max-width:380px;width:100%}
+#hint h3{font-size:13px;font-weight:600;color:#fff;margin-bottom:1px}
+#hint p{font-size:11px;color:rgba(255,255,255,.5);line-height:1.4}
+
+/* ══════════════════════════════════════════════════
+   VIEWER — FULL REDESIGN
+   ══════════════════════════════════════════════════ */
+#viewer{position:fixed;inset:0;z-index:150;
+  display:flex;align-items:flex-end;justify-content:center;
+  opacity:0;pointer-events:none;transition:opacity .25s}
+#viewer.open{opacity:1;pointer-events:all}
+#vScrim{position:absolute;inset:0;
+  background:rgba(0,0,0,.45);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+#vPanel{position:relative;z-index:1;
+  width:100%;max-width:560px;background:#0d0d12;
+  border-radius:28px 28px 0 0;
+  box-shadow:0 -4px 60px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.08);
+  padding-bottom:calc(var(--SB) + 20px);
+  transform:translateY(110%);
+  transition:transform .45s cubic-bezier(.34,1.06,.64,1);
+  max-height:93vh;display:flex;flex-direction:column;overflow:hidden}
+#viewer.open #vPanel{transform:translateY(0)}
+.vhandle{width:36px;height:4px;border-radius:2px;
+  background:rgba(255,255,255,.2);margin:12px auto 0;flex-shrink:0}
+#vClose{position:absolute;top:14px;right:16px;z-index:10;
+  width:30px;height:30px;border-radius:50%;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;color:rgba(255,255,255,.7);font-size:13px;font-weight:700;
+  -webkit-tap-highlight-color:transparent;transition:background .15s;
+  backdrop-filter:blur(10px)}
+#vClose:active{background:rgba(255,255,255,.2)}
+
+/* ── 3D AREA — dark theme ── */
+#tWrap{width:100%;height:320px;flex-shrink:0;
+  background:radial-gradient(ellipse at 50% 40%,#1a2540 0%,#0d0d12 70%);
+  position:relative;overflow:hidden;cursor:grab;touch-action:none}
+#tWrap:active{cursor:grabbing}
+#tCanvas{width:100%;height:100%;display:block}
+
+/* Grid floor effect */
+#tWrap::before{content:'';position:absolute;bottom:0;left:-20%;right:-20%;height:45%;
+  background:
+    linear-gradient(180deg,transparent 0%,rgba(90,200,250,.03) 100%),
+    repeating-linear-gradient(90deg,rgba(90,200,250,.06) 0px,rgba(90,200,250,.06) 1px,transparent 1px,transparent 40px),
+    repeating-linear-gradient(0deg,rgba(90,200,250,.04) 0px,rgba(90,200,250,.04) 1px,transparent 1px,transparent 40px);
+  pointer-events:none;opacity:.5;
+  transform:perspective(400px) rotateX(45deg);transform-origin:bottom center}
+
+/* AR hint */
+#arHint{position:absolute;top:12px;left:50%;transform:translateX(-50%);
+  background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.15);
+  border-radius:100px;
+  padding:5px 14px;font-size:11px;color:rgba(255,255,255,.7);
+  white-space:nowrap;pointer-events:none;transition:opacity .6s;
+  backdrop-filter:blur(10px)}
+
+/* Controls */
+#arCtrl{position:absolute;bottom:12px;right:12px;display:flex;gap:7px}
+.ac{width:38px;height:38px;border-radius:50%;
+  background:rgba(10,132,255,.85);
+  border:1px solid rgba(10,132,255,1);
+  box-shadow:0 2px 16px rgba(10,132,255,.4);
+  display:flex;align-items:center;justify-content:center;
+  font-size:15px;cursor:pointer;color:#fff;
+  -webkit-tap-highlight-color:transparent;transition:all .15s;
+  backdrop-filter:blur(8px)}
+.ac:active{opacity:.7;transform:scale(.92)}
+
+/* Explode toggle */
+#explodeBtn{position:absolute;bottom:12px;left:12px;
+  display:flex;align-items:center;gap:6px;
+  background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.15);
+  border-radius:100px;padding:7px 14px;
+  font-size:11px;font-weight:600;color:rgba(255,255,255,.8);
+  cursor:pointer;-webkit-tap-highlight-color:transparent;
+  backdrop-filter:blur(8px);transition:all .2s;letter-spacing:.5px}
+#explodeBtn:active{background:rgba(10,132,255,.3)}
+#explodeBtn.active{background:rgba(10,132,255,.25);border-color:rgba(10,132,255,.5);color:var(--A3)}
+
+/* ── 3D FLOATING LABELS (AR-style) ── */
+.ar-label{position:absolute;pointer-events:none;display:flex;align-items:center;gap:0;
+  transition:opacity .3s,transform .3s;z-index:5}
+.ar-label.hidden{opacity:0;transform:scale(.8)}
+.ar-dot{width:8px;height:8px;border-radius:50%;
+  background:var(--A);
+  box-shadow:0 0 8px var(--A),0 0 20px rgba(10,132,255,.3);
+  flex-shrink:0;position:relative}
+.ar-dot::after{content:'';position:absolute;inset:-4px;border-radius:50%;
+  border:1.5px solid rgba(10,132,255,.4);animation:arPulse 2s ease-out infinite}
+@keyframes arPulse{0%{transform:scale(1);opacity:.8}100%{transform:scale(2.5);opacity:0}}
+.ar-line{height:1.5px;width:30px;flex-shrink:0;
+  background:linear-gradient(90deg,var(--A),rgba(10,132,255,.3))}
+.ar-line.left{background:linear-gradient(270deg,var(--A),rgba(10,132,255,.3))}
+.ar-tag{background:rgba(10,15,25,.85);
+  border:1px solid rgba(10,132,255,.4);
+  border-radius:8px;padding:5px 10px;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  white-space:nowrap}
+.ar-tag-title{font-size:9px;font-weight:700;letter-spacing:1px;text-transform:uppercase;
+  color:var(--A3);margin-bottom:1px;font-family:'JetBrains Mono',monospace}
+.ar-tag-value{font-size:13px;font-weight:600;color:#fff;
+  font-family:'JetBrains Mono',monospace;letter-spacing:-.3px}
+.ar-tag-unit{font-size:10px;color:rgba(255,255,255,.45);font-weight:400;margin-left:3px}
+
+/* Dimension labels (corner) */
+.dl{position:absolute;pointer-events:none;
+  background:rgba(10,15,25,.7);border:1px solid rgba(90,200,250,.35);
+  border-radius:8px;padding:3px 10px;
+  font-size:11px;font-weight:600;color:var(--A3);white-space:nowrap;
+  font-family:'JetBrains Mono',monospace;letter-spacing:-.2px;
+  backdrop-filter:blur(8px)}
+
+/* ── SHEET (dark theme) ── */
+#sScroll{flex:1;overflow-y:auto;-ms-overflow-style:none;scrollbar-width:none;
+  background:#0d0d12}
+#sScroll::-webkit-scrollbar{display:none}
+.sbody{padding:20px 22px 0}
+.stag{display:inline-flex;
+  font-size:10px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase;
+  color:var(--A3);background:rgba(10,132,255,.12);
+  border:1px solid rgba(10,132,255,.25);
+  border-radius:100px;padding:4px 12px;margin-bottom:12px;
+  font-family:'JetBrains Mono',monospace}
+.sname{font-size:28px;font-weight:800;color:#fff;letter-spacing:-.8px;
+  margin-bottom:4px;line-height:1.1}
+.stag2{font-size:13px;color:rgba(255,255,255,.45);margin-bottom:14px;font-weight:400}
+.cbadge{display:inline-flex;align-items:center;gap:5px;
+  background:rgba(48,209,88,.1);border:1px solid rgba(48,209,88,.25);
+  border-radius:100px;padding:4px 10px;margin-bottom:14px;
+  font-size:12px;color:#30d158;font-weight:500}
+.cdot{width:6px;height:6px;border-radius:50%;background:#30d158;
+  box-shadow:0 0 6px rgba(48,209,88,.5)}
+
+/* Formula block */
+.fblock{background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:18px;padding:22px;text-align:center;margin-bottom:16px;
+  position:relative;overflow:hidden}
+.fblock::before{content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 0%,rgba(10,132,255,.08),transparent 70%);
+  pointer-events:none}
+.fmain{font-size:28px;font-weight:400;color:#fff;letter-spacing:-.3px;
+  font-family:'JetBrains Mono',monospace;line-height:1.4;margin-bottom:6px;
+  position:relative}
+.falt{font-size:14px;color:rgba(255,255,255,.35);font-family:'JetBrains Mono',monospace}
+
+.sdiv{height:1px;background:rgba(255,255,255,.06);margin:0 0 14px}
+.sttl{font-size:10px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase;
+  color:rgba(255,255,255,.3);margin-bottom:8px;font-family:'JetBrains Mono',monospace}
+.sdesc{font-size:14px;color:rgba(255,255,255,.65);line-height:1.78;margin-bottom:16px}
+.sfact{background:linear-gradient(135deg,rgba(255,159,10,.08),rgba(255,159,10,.04));
+  border:1px solid rgba(255,159,10,.2);
+  border-radius:14px;padding:13px 15px;margin-bottom:16px}
+.sftext{font-size:13px;color:rgba(255,200,100,.85);line-height:1.65}
+.vgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.vi{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+  border-radius:13px;padding:11px 14px;transition:border-color .2s}
+.vi:hover{border-color:rgba(10,132,255,.3)}
+.vs{font-size:17px;font-weight:500;color:#fff;
+  font-family:'JetBrains Mono',monospace;margin-bottom:3px}
+.vn{font-size:11px;color:rgba(255,255,255,.35);line-height:1.3}
+.lbtn{display:flex;align-items:center;justify-content:center;gap:8px;
+  padding:15px;border-radius:15px;background:var(--A);
+  color:#fff;font-size:15px;font-weight:600;cursor:pointer;
+  box-shadow:0 4px 20px rgba(10,132,255,.35);
+  -webkit-tap-highlight-color:transparent;transition:opacity .15s;
+  margin-bottom:10px}
+.lbtn:active{opacity:.8}
+
+/* ── WELCOME ── */
+#perm{position:fixed;inset:0;z-index:200;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:20px;padding:40px;
+  background:#080810}
+#perm.gone{display:none}
+.pico{width:90px;height:90px;background:rgba(10,132,255,.15);
+  border:1.5px solid rgba(10,132,255,.4);border-radius:26px;
+  display:flex;align-items:center;justify-content:center;font-size:44px;
+  box-shadow:0 0 40px rgba(10,132,255,.15);position:relative}
+.pico::after{content:'';position:absolute;inset:-8px;border-radius:32px;
+  border:1px solid rgba(10,132,255,.15);animation:picoGlow 3s ease-in-out infinite}
+@keyframes picoGlow{0%,100%{opacity:.3;transform:scale(1)}50%{opacity:.8;transform:scale(1.05)}}
+.ptit{font-size:34px;font-weight:800;color:#fff;letter-spacing:-1px}
+.psub{font-size:15px;color:rgba(255,255,255,.4);text-align:center;
+  line-height:1.65;max-width:280px}
+#startBtn{padding:16px 52px;background:var(--A);color:#fff;
+  border:none;border-radius:100px;font-family:'Inter',sans-serif;
+  font-size:16px;font-weight:600;cursor:pointer;
+  box-shadow:0 4px 30px rgba(10,132,255,.4);
+  -webkit-tap-highlight-color:transparent;transition:transform .15s,opacity .15s}
+#startBtn:active{transform:scale(.96);opacity:.85}
+
+/* ── LOADING ── */
+#lbar{position:fixed;top:0;left:0;right:0;height:3px;
+  background:rgba(255,255,255,.05);z-index:300;display:none}
+#lbar.on{display:block}
+#lfill{height:100%;background:linear-gradient(90deg,var(--A),var(--G));
+  width:0%;transition:width .5s cubic-bezier(.4,0,.2,1);
+  box-shadow:0 0 12px rgba(10,132,255,.5)}
+
+/* ── ROTATE ── */
+#rotOv{display:none;position:fixed;inset:0;z-index:500;
+  background:rgba(0,0,0,.92);flex-direction:column;
+  align-items:center;justify-content:center;gap:18px}
+#rotOv.show{display:flex}
+.rico{font-size:54px;animation:ra 2s ease-in-out infinite}
+@keyframes ra{0%,100%{transform:rotate(0)}40%,60%{transform:rotate(90deg)}}
+.rtxt{font-size:18px;font-weight:600;color:#fff}
+.rsub{font-size:14px;color:rgba(255,255,255,.5)}
+
+/* iPad */
+@media(min-width:768px){
+  #mainPill{max-width:480px}
+  #vPanel{max-width:640px;border-radius:30px 30px 0 0}
+  #tWrap{height:380px}
+  .vgrid{grid-template-columns:1fr 1fr 1fr}
+  .sname{font-size:34px}
+  .fmain{font-size:34px}
+}
+@media(min-width:1024px){
+  #bot{flex-direction:row;align-items:flex-end;justify-content:center;
+    gap:16px;padding:0 40px calc(var(--SB) + 32px)}
+  #mainPill{flex:2;max-width:360px}
+  #hint{flex:1;max-width:260px;flex-shrink:0}
+}
+</style>
+</head>
+<body>
+
+<div id="rotOv">
+  <div class="rico">📱</div>
+  <div class="rtxt">Ruota il dispositivo</div>
+  <div class="rsub">Usa la modalità verticale</div>
+</div>
+<div id="lbar"><div id="lfill"></div></div>
+
+<!-- WELCOME -->
+<div id="perm">
+  <div class="pico">🔭</div>
+  <div class="ptit">Spazio AR</div>
+  <div class="psub">Punta la fotocamera su qualsiasi oggetto. La scienza prende vita in realtà aumentata.</div>
+  <button id="startBtn" onclick="init()">Attiva fotocamera</button>
+</div>
+
+<video id="video" autoplay playsinline muted></video>
+<canvas id="cvD"></canvas>
+<div id="scanLine"></div>
+
+<!-- NAV -->
+<div id="nav">
+  <button id="navBack" onclick="goBack()">
+    <svg viewBox="0 0 9 15" fill="none"><path d="M8 1L1 7.5L8 14" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    &nbsp;Indietro
+  </button>
+  <div id="navC"><h1>Spazio AR</h1><p>Scienza nell'ambiente</p></div>
+  <div id="navBadge">AR LIVE</div>
+</div>
+
+<div id="chip">Avvio in corso…</div>
+
+<!-- BOTTOM -->
+<div id="bot">
+  <div id="mainPill" onclick="openFromPill()">
+    <span id="pillIcon">💡</span>
+    <span id="pillLabel">Oggetto</span>
+    <span id="pill3d">3D</span>
+    <span id="pillConf">—%</span>
+  </div>
+  <div id="secPills"></div>
+  <div id="hint">
+    <h3>Muovi lentamente il dispositivo</h3>
+    <p>Tocca l'oggetto rilevato per il modello 3D interattivo</p>
+  </div>
+</div>
+
+<!-- VIEWER -->
+<div id="viewer">
+  <div id="vScrim" onclick="closeViewer()"></div>
+  <div id="vPanel">
+    <div class="vhandle"></div>
+    <button id="vClose" onclick="closeViewer()">✕</button>
+    <div id="tWrap">
+      <canvas id="tCanvas"></canvas>
+      <div id="arHint">Trascina per ruotare · Pinch per zoom</div>
+      <div id="arCtrl">
+        <div class="ac" onclick="resetCam()" title="Reset">⟳</div>
+        <div class="ac" onclick="toggleWire()" title="Wireframe">◈</div>
+      </div>
+      <div id="explodeBtn" onclick="toggleExplode()">◎ ESPLODI</div>
+      <!-- AR labels container -->
+      <div id="arLabels"></div>
+    </div>
+    <div id="sScroll"><div id="sBody" class="sbody"></div></div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  DATABASE — formule + modello 3D + hotspot AR
+// ══════════════════════════════════════════════════════════════
+const DB = {
+
+"person":{icon:"🧍",label:"Persona",tagline:"Equilibrio statico — ΣF = 0",subject:"FISICA · MECCANICA",
+  main:"ΣF = 0",alt:"P = m·g ,  N = −P",
+  desc:"Un corpo fermo è in equilibrio statico: la somma vettoriale di tutte le forze è zero. Il peso P=mg punta verso il basso; la reazione N del pavimento bilancia con uguale intensità verso l'alto.",
+  fact:"Un uomo di 70 kg esercita sul pavimento 686 N — il peso di 70 litri d'acqua.",
+  vars:[{s:"ΣF",n:"Somma vettoriale forze [N]"},{s:"m",n:"Massa corporea [kg]"},{s:"g",n:"9.81 m/s²"},{s:"N",n:"Reazione normale [N]"}],
+  model:{type:"human",
+    hotspots:[
+      {pos:[0,1.35,0],title:"BARICENTRO",value:"h/2",unit:"≈ 0.9m"},
+      {pos:[0.55,0.5,0],title:"PESO",value:"P = mg",unit:"↓ 686N"},
+      {pos:[-0.55,-1.05,0],title:"REAZIONE",value:"N = −P",unit:"↑ 686N"},
+      {pos:[0.4,1.1,0],title:"MASSA",value:"m = 70",unit:"kg"}
+    ]}},
+
+"chair":{icon:"🪑",label:"Sedia",tagline:"Pressione — P = F/A",subject:"FISICA · PRESSIONE",
+  main:"P = F / A",alt:"F = m · g",
+  desc:"Pressione = forza / area. Le gambe della sedia concentrano il peso su aree ridotte, amplificando la pressione sul pavimento. Minore l'area, maggiore la pressione.",
+  fact:"Un tacco a spillo (1 cm²) con 60 kg genera 600.000 Pa — più di un elefante!",
+  vars:[{s:"P",n:"Pressione [Pa=N/m²]"},{s:"F",n:"Forza peso [N]"},{s:"A",n:"Area contatto [m²]"},{s:"g",n:"9.81 m/s²"}],
+  model:{type:"chair",
+    hotspots:[
+      {pos:[0,0.15,0],title:"SEDUTA",value:"45 × 45",unit:"cm"},
+      {pos:[0,0.95,-.4],title:"SCHIENALE",value:"h = 85",unit:"cm"},
+      {pos:[.45,-.65,.45],title:"PRESSIONE",value:"P = F/A",unit:"Pa"},
+      {pos:[-.45,-.65,-.45],title:"GAMBA",value:"A = 4",unit:"cm²"}
+    ]}},
+
+"dining table":{icon:"🪵",label:"Tavolo",tagline:"Momento torcente — Στ = 0",subject:"FISICA · STATICA",
+  main:"ΣF=0 ,  Στ=0",alt:"τ = F · d · sinθ",
+  desc:"Il tavolo è in equilibrio completo: né traslazione (ΣF=0) né rotazione (Στ=0). I momenti torcenti τ=F·d·sinθ di tutti i carichi si bilanciano rispetto a qualsiasi punto.",
+  fact:"Archimede: 'Datemi una leva abbastanza lunga e solleverò il mondo.'",
+  vars:[{s:"ΣF",n:"Somma forze [N]"},{s:"Στ",n:"Somma momenti [N·m]"},{s:"d",n:"Braccio forza [m]"},{s:"θ",n:"Angolo F-braccio"}],
+  model:{type:"table",
+    hotspots:[
+      {pos:[0,0.08,0],title:"PIANO",value:"120 × 80",unit:"cm"},
+      {pos:[.7,-.7,.35],title:"GAMBA",value:"h = 75",unit:"cm"},
+      {pos:[0,0.2,0],title:"EQUILIBRIO",value:"Στ = 0",unit:"N·m"},
+      {pos:[-.7,-.7,-.35],title:"FORZA",value:"F = mg",unit:"N"}
+    ]}},
+
+"laptop":{icon:"💻",label:"Laptop",tagline:"Potenza elettrica — P = VI",subject:"ELETTRICITÀ",
+  main:"P = V · I",alt:"P = I²R = V²/R",
+  desc:"Il laptop converte energia elettrica in calcolo, luce e calore. Legge di Joule: P=I²R. La CPU da 15W in un'ora scalderebbe 1 L d'acqua di 13°C.",
+  fact:"Un laptop ha miliardi di transistor. Se fossero persone, ci vorrebbero 140 pianeti Terra.",
+  vars:[{s:"P",n:"Potenza [W]"},{s:"V",n:"Tensione [V]"},{s:"I",n:"Corrente [A]"},{s:"R",n:"Resistenza [Ω]"}],
+  model:{type:"laptop",
+    hotspots:[
+      {pos:[0,.15,-.3],title:"SCHERMO",value:"15.6\"",unit:"FHD"},
+      {pos:[0,-.05,.4],title:"POTENZA",value:"P = VI",unit:"65W"},
+      {pos:[.6,-.05,0],title:"BATTERIA",value:"56",unit:"Wh"},
+      {pos:[-.6,.1,-.1],title:"CPU",value:"I²R",unit:"15W TDP"}
+    ]}},
+
+"tv":{icon:"📺",label:"Televisore",tagline:"Onde EM — c = λf",subject:"FISICA · ONDE EM",
+  main:"c = λ · f",alt:"E = h · f",
+  desc:"Il segnale TV viaggia come onda EM a c=3×10⁸ m/s. Lo schermo converte fotoni in luce visibile: ogni pixel emette R,G,B con E=hf diversa per ogni colore.",
+  fact:"Il DVB-T2 usa 470–790 MHz. La luce visibile ha frequenze un milione di volte più alte!",
+  vars:[{s:"c",n:"3×10⁸ m/s"},{s:"λ",n:"Lunghezza d'onda"},{s:"f",n:"Frequenza [Hz]"},{s:"E",n:"Energia fotone [J]"}],
+  model:{type:"flatscreen",
+    hotspots:[
+      {pos:[0,0,0],title:"PIXEL",value:"RGB",unit:"4K"},
+      {pos:[.9,.4,0],title:"DIAGONALE",value:"55\"",unit:"139cm"},
+      {pos:[-.9,-.3,0],title:"ONDA EM",value:"c = λf",unit:""},
+      {pos:[0,.65,0],title:"ENERGIA",value:"E = hf",unit:"eV"}
+    ]}},
+
+"cell phone":{icon:"📱",label:"Telefono",tagline:"Onde radio — c = λf",subject:"FISICA · ONDE EM",
+  main:"c = λ · f",alt:"E = hc / λ",
+  desc:"Il telefono trasmette onde EM. 5G a 26 GHz → λ≈11.5 mm. Più alta la frequenza, più energia per fotone E=hf.",
+  fact:"5G a 26 GHz ha λ di 11.5 mm — grande quanto un'unghia.",
+  vars:[{s:"c",n:"3×10⁸ m/s"},{s:"λ",n:"Lunghezza d'onda [m]"},{s:"f",n:"Frequenza [Hz]"},{s:"h",n:"Cost. Planck 6.63×10⁻³⁴"}],
+  model:{type:"phone",
+    hotspots:[
+      {pos:[0,.5,0],title:"ANTENNA",value:"5G",unit:"26GHz"},
+      {pos:[0,0,.05],title:"SCHERMO",value:"6.1\"",unit:"OLED"},
+      {pos:[.2,-.5,0],title:"LAMBDA",value:"λ = 11.5",unit:"mm"},
+      {pos:[-.3,.2,0],title:"FOTONE",value:"E = hf",unit:""}
+    ]}},
+
+"book":{icon:"📚",label:"Libro",tagline:"Volume — V = L·A·P",subject:"GEOMETRIA",
+  main:"V = L · A · P",alt:"∫ₐᵇ f(x)dx = F(b)−F(a)",
+  desc:"Il libro è un parallelepipedo rettangolo. Come le pagine si sommano per formare il volume totale, l'integrale somma infiniti contributi infinitesimali.",
+  fact:"Newton e Leibniz svilupparono il calcolo quasi simultaneamente nel XVII sec.",
+  vars:[{s:"V",n:"Volume [m³]"},{s:"L",n:"Lunghezza [m]"},{s:"A",n:"Altezza [m]"},{s:"P",n:"Profondità [m]"}],
+  model:{type:"book",
+    hotspots:[
+      {pos:[0,.65,0],title:"ALTEZZA",value:"A = 30",unit:"cm"},
+      {pos:[.55,0,0],title:"LARGHEZZA",value:"L = 21",unit:"cm"},
+      {pos:[0,0,.15],title:"SPESSORE",value:"P = 3",unit:"cm"},
+      {pos:[-.4,.3,0],title:"VOLUME",value:"V = 1890",unit:"cm³"}
+    ]}},
+
+"bottle":{icon:"🍶",label:"Bottiglia",tagline:"Fluidostatica — P = P₀+ρgh",subject:"FISICA · FLUIDI",
+  main:"P = P₀ + ρgh",alt:"F_A = ρ · g · V",
+  desc:"La bottiglia è un cilindro. La pressione interna aumenta con h (legge di Stevin). Principio di Archimede: la spinta F_A=ρgV è pari al peso del fluido spostato.",
+  fact:"Archimede capì il suo principio nella vasca da bagno e corse nudo gridando 'Eureka!'",
+  vars:[{s:"ρ",n:"Densità liquido [kg/m³]"},{s:"h",n:"Profondità [m]"},{s:"P₀",n:"Pressione atm. [Pa]"},{s:"V=πr²h",n:"Volume cilindro"}],
+  model:{type:"bottle",
+    hotspots:[
+      {pos:[0,.8,0],title:"COLLO",value:"Ø 2.5",unit:"cm"},
+      {pos:[.35,0,0],title:"RAGGIO",value:"r = 4",unit:"cm"},
+      {pos:[0,-.3,.35],title:"PRESSIONE",value:"P₀+ρgh",unit:"Pa"},
+      {pos:[-.35,.3,0],title:"VOLUME",value:"V = πr²h",unit:"ml"}
+    ]}},
+
+"cup":{icon:"☕",label:"Tazza",tagline:"Termodinamica — Q = mcΔT",subject:"FISICA · CALORE",
+  main:"Q = m · c · ΔT",alt:"V = π · r² · h",
+  desc:"La tazza è un cilindro. V=πr²h determina la capienza. Il calore Q=mcΔT necessario dipende da massa e calore specifico dell'acqua (c=4186 J/kg·K).",
+  fact:"250 ml a 80°C contengono ~62.800 J di energia termica — abbastanza per sollevare 1 kg di 6.4 km!",
+  vars:[{s:"Q",n:"Calore [J]"},{s:"m",n:"Massa [kg]"},{s:"c",n:"Calore spec. [J/kg·K]"},{s:"V=πr²h",n:"Volume cilindro [m³]"}],
+  model:{type:"cup",
+    hotspots:[
+      {pos:[0,.45,0],title:"TEMP",value:"T = 80",unit:"°C"},
+      {pos:[.45,0,0],title:"RAGGIO",value:"r = 4",unit:"cm"},
+      {pos:[0,-.2,.35],title:"CALORE",value:"Q = mcΔT",unit:"62.8 kJ"},
+      {pos:[-.5,.15,0],title:"VOLUME",value:"250",unit:"ml"}
+    ]}},
+
+"potted plant":{icon:"🌿",label:"Pianta",tagline:"Fotosintesi — energia di Gibbs",subject:"CHIMICA · BIO",
+  main:"6CO₂+6H₂O → C₆H₁₂O₆+6O₂",alt:"ΔG = ΔH − T·ΔS",
+  desc:"La fotosintesi converte luce solare in glucosio. L'energia libera di Gibbs ΔG governa la spontaneità: ΔG<0 spontanea.",
+  fact:"Le piante producono 120 miliardi di tonnellate di glucosio/anno.",
+  vars:[{s:"ΔG",n:"Energia Gibbs [J]"},{s:"ΔH",n:"Entalpia [J]"},{s:"ΔS",n:"Entropia [J/K]"},{s:"T",n:"Temperatura [K]"}],
+  model:{type:"plant",
+    hotspots:[
+      {pos:[0,.9,0],title:"FOGLIA",value:"Clorofilla",unit:""},
+      {pos:[.4,.5,0],title:"O₂ OUT",value:"6 O₂",unit:""},
+      {pos:[-.3,.2,0],title:"CO₂ IN",value:"6 CO₂",unit:""},
+      {pos:[0,-.4,0],title:"RADICI",value:"H₂O",unit:""}
+    ]}},
+
+"vase":{icon:"🏺",label:"Vaso",tagline:"Solido di rivoluzione",subject:"MATEMATICA · ANALISI",
+  main:"V = π∫[f(x)]²dx",alt:"S = 2π∫f(x)√(1+f′²)dx",
+  desc:"Il vaso è un solido di rivoluzione: si genera ruotando la curva f(x) attorno all'asse y. Il volume si calcola integrando le sezioni circolari.",
+  fact:"Il vasaio modella intuitivamente f(x) sul tornio: la rotazione genera il volume.",
+  vars:[{s:"V",n:"Volume [m³]"},{s:"f(x)",n:"Profilo (raggio)"},{s:"S",n:"Superficie laterale [m²]"},{s:"π",n:"3.14159…"}],
+  model:{type:"vase",
+    hotspots:[
+      {pos:[0,.9,0],title:"APERTURA",value:"f(h)",unit:"cm"},
+      {pos:[.5,0,0],title:"PROFILO",value:"f(x)",unit:""},
+      {pos:[0,-.8,0],title:"BASE",value:"r₀",unit:"cm"},
+      {pos:[-.4,.5,0],title:"VOLUME",value:"π∫f²dx",unit:""}
+    ]}},
+
+"clock":{icon:"⏰",label:"Orologio",tagline:"Pendolo — T = 2π√(L/g)",subject:"FISICA · OSCILLAZIONI",
+  main:"T = 2π √(L/g)",alt:"x(t) = A·cos(ωt+φ)",
+  desc:"Il pendolo oscilla con periodo T che dipende solo da L e g, non dalla massa. Galileo scoprì questa isocronia osservando un lampadario.",
+  fact:"Un pendolo di 1 metro: T=2.006 s — quasi esattamente 2 secondi!",
+  vars:[{s:"T",n:"Periodo [s]"},{s:"L",n:"Lunghezza filo [m]"},{s:"g",n:"9.81 m/s²"},{s:"ω=2π/T",n:"Pulsazione [rad/s]"}],
+  model:{type:"pendulum",
+    hotspots:[
+      {pos:[0,.95,0],title:"PERNO",value:"Vincolo",unit:""},
+      {pos:[.6,-.4,0],title:"MASSA",value:"m",unit:"kg"},
+      {pos:[-.5,.3,0],title:"LUNGHEZZA",value:"L = 1",unit:"m"},
+      {pos:[.2,.3,0],title:"PERIODO",value:"T = 2.01",unit:"s"}
+    ]}},
+
+"sports ball":{icon:"⚽",label:"Pallone",tagline:"Sfera — x²+y²+z²=r²",subject:"GEOMETRIA · FISICA",
+  main:"x² + y² + z² = r²",alt:"x_max = v₀²·sin(2θ)/g",
+  desc:"Il pallone è una sfera perfetta: ogni punto equidistante dal centro. Lanciato, descrive una parabola con gittata massima a θ=45°.",
+  fact:"Con v₀=33 m/s e θ=45°, gittata teorica ≈111 m — la larghezza di un campo!",
+  vars:[{s:"r",n:"Raggio [m]"},{s:"v₀",n:"Vel. iniziale [m/s]"},{s:"θ",n:"Angolo lancio"},{s:"g",n:"9.81 m/s²"}],
+  model:{type:"sphere",
+    hotspots:[
+      {pos:[0,.8,0],title:"CENTRO",value:"O(0,0,0)",unit:""},
+      {pos:[.7,0,0],title:"RAGGIO",value:"r = 11",unit:"cm"},
+      {pos:[0,0,.7],title:"SUPERFICIE",value:"S = 4πr²",unit:"m²"},
+      {pos:[-.5,-.5,0],title:"VOLUME",value:"⁴⁄₃πr³",unit:"m³"}
+    ]}},
+
+"bowl":{icon:"🥣",label:"Ciotola",tagline:"Paraboloide — y = x²/(4p)",subject:"GEOMETRIA ANALITICA",
+  main:"y = x² / (4p)",alt:"dist(P,F) = dist(P,direttrice)",
+  desc:"La ciotola è un paraboloide di rotazione. La parabola è il luogo dei punti equidistanti dal fuoco F e dalla direttrice.",
+  fact:"La parabola riflette tutti i raggi paralleli all'asse nel fuoco — il principio di antenne e telescopi.",
+  vars:[{s:"p",n:"Dist. vertice-fuoco"},{s:"F",n:"Fuoco (0,p)"},{s:"y",n:"Ordinata"},{s:"x",n:"Ascissa"}],
+  model:{type:"paraboloid",
+    hotspots:[
+      {pos:[0,.2,0],title:"FUOCO",value:"F(0,p)",unit:""},
+      {pos:[.6,.3,0],title:"PROFILO",value:"y=x²/4p",unit:""},
+      {pos:[0,-.5,0],title:"VERTICE",value:"V(0,0)",unit:""},
+      {pos:[-.5,.5,0],title:"RAGGIO",value:"r",unit:"cm"}
+    ]}},
+
+"lamp":{icon:"💡",label:"Lampada",tagline:"Sfera — x²+y²+z²=r²",subject:"GEOMETRIA ANALITICA",
+  main:"x² + y² + z² = r²",alt:"(x−a)²+(y−b)²+(z−c)²=r²",
+  desc:"La lampadina è una sfera. Ogni punto sulla superficie è equidistante dal centro O. La sfera minimizza il rapporto S/V.",
+  fact:"Raddoppiando r: superficie quadruplica, volume ottuplica.",
+  vars:[{s:"r",n:"Raggio [m]"},{s:"(a,b,c)",n:"Centro della sfera"},{s:"S=4πr²",n:"Superficie [m²]"},{s:"V=4/3πr³",n:"Volume [m³]"}],
+  model:{type:"lamp",
+    hotspots:[
+      {pos:[0,.7,0],title:"BULBO",value:"Ø 6",unit:"cm"},
+      {pos:[.5,0,0],title:"RAGGIO",value:"r",unit:"cm"},
+      {pos:[0,-.6,0],title:"BASE",value:"E27",unit:""},
+      {pos:[-.4,.4,0],title:"LUMEN",value:"Φ = 800",unit:"lm"}
+    ]}},
+
+"window":{icon:"🪟",label:"Finestra",tagline:"Legge di Snell — rifrazione",subject:"OTTICA",
+  main:"n₁·sinθ₁ = n₂·sinθ₂",alt:"n = c/v",
+  desc:"La luce cambia velocità attraversando il vetro (n≈1.5) e si rifrange. La legge di Snell lega angoli e indici di rifrazione.",
+  fact:"Un diamante ha n=2.42. Il taglio brillante crea riflessione totale interna.",
+  vars:[{s:"n",n:"Indice di rifrazione"},{s:"θ₁",n:"Angolo incidenza"},{s:"θ₂",n:"Angolo rifrazione"},{s:"v",n:"Vel. luce nel mezzo"}],
+  model:{type:"refraction",
+    hotspots:[
+      {pos:[-.8,.6,0],title:"RAGGIO INC.",value:"θ₁",unit:"°"},
+      {pos:[.4,-.5,0],title:"RAGGIO RIFR.",value:"θ₂",unit:"°"},
+      {pos:[.7,.2,0],title:"VETRO",value:"n = 1.5",unit:""},
+      {pos:[-.5,-.3,0],title:"ARIA",value:"n = 1.0",unit:""}
+    ]}},
+
+"door":{icon:"🚪",label:"Porta",tagline:"Momento torcente — τ = F·d",subject:"FISICA · MECCANICA",
+  main:"τ = F · d · sinθ",alt:"W = τ · Δθ",
+  desc:"Aprire una porta richiede un momento torcente τ=F·d·sinθ rispetto all'asse delle cerniere. Maggiore è d, minore è la forza necessaria.",
+  fact:"Se la maniglia fosse a metà porta, servirebbe il doppio della forza!",
+  vars:[{s:"τ",n:"Momento torcente [N·m]"},{s:"F",n:"Forza applicata [N]"},{s:"d",n:"Braccio [m]"},{s:"θ",n:"Angolo F-braccio"}],
+  model:{type:"door",
+    hotspots:[
+      {pos:[-.05,.5,0],title:"CERNIERA",value:"Asse rot.",unit:""},
+      {pos:[.85,0,0],title:"MANIGLIA",value:"d = 0.8",unit:"m"},
+      {pos:[0,1,0],title:"ALTEZZA",value:"h = 210",unit:"cm"},
+      {pos:[.4,-.5,0],title:"MOMENTO",value:"τ = F·d",unit:"N·m"}
+    ]}},
+
+"refrigerator":{icon:"🧊",label:"Frigorifero",tagline:"Macchina frigorifera",subject:"TERMODINAMICA",
+  main:"COP = Q_c / W",alt:"η_Carnot = 1−T_c/T_h",
+  desc:"Il frigorifero trasferisce calore dal freddo al caldo spendendo lavoro W. COP=Q_c/W: un buon frigo spende 1 kWh per spostare 3 kWh di calore.",
+  fact:"Il II principio della termodinamica: il calore non va mai spontaneamente dal freddo al caldo.",
+  vars:[{s:"COP",n:"Coeff. di prestazione"},{s:"Q_c",n:"Calore sottratto [J]"},{s:"W",n:"Lavoro speso [J]"},{s:"T",n:"Temperatura [K]"}],
+  model:{type:"fridge",
+    hotspots:[
+      {pos:[0,.8,0],title:"CONGELATORE",value:"T = −18",unit:"°C"},
+      {pos:[0,0,.4],title:"FRIGO",value:"T = 4",unit:"°C"},
+      {pos:[.5,-.5,0],title:"COMPRESSORE",value:"W",unit:"kWh"},
+      {pos:[-.5,.3,0],title:"COP",value:"Q_c/W",unit:"≈ 3"}
+    ]}},
+
+"bicycle":{icon:"🚲",label:"Bicicletta",tagline:"Momento angolare — L = Iω",subject:"FISICA · MECCANICA",
+  main:"L = I · ω",alt:"I_disco = ½ m r²",
+  desc:"La ruota conserva il momento angolare L=Iω in assenza di coppie esterne, stabilizzando la bicicletta.",
+  fact:"Un giroscopio sfrutta lo stesso principio: è usato nei satelliti e nei sistemi di navigazione.",
+  vars:[{s:"L",n:"Momento angolare [kg·m²/s]"},{s:"I",n:"Momento inerzia [kg·m²]"},{s:"ω",n:"Vel. angolare [rad/s]"},{s:"r",n:"Raggio ruota [m]"}],
+  model:{type:"wheel",
+    hotspots:[
+      {pos:[0,0,.15],title:"RAGGIO",value:"R = 35",unit:"cm"},
+      {pos:[.7,.3,0],title:"INERZIA",value:"I = mR²",unit:"kg·m²"},
+      {pos:[-.6,-.3,0],title:"OMEGA",value:"ω",unit:"rad/s"},
+      {pos:[0,.85,0],title:"L",value:"L = Iω",unit:""}
+    ]}},
+
+"car":{icon:"🚗",label:"Auto",tagline:"MRUA — s = v₀t+½at²",subject:"FISICA · CINEMATICA",
+  main:"s = v₀t + ½at²",alt:"v² = v₀² + 2as",
+  desc:"L'auto in MRUA percorre spazio ∝ t². 0→100 km/h in 8s: a≈3.5 m/s², spazio percorso ≈112 m.",
+  fact:"Una F1: 0→100 in ≈2s con a≈14 m/s²=1.4g.",
+  vars:[{s:"s",n:"Spazio percorso [m]"},{s:"v₀",n:"Vel. iniziale [m/s]"},{s:"a",n:"Accelerazione [m/s²]"},{s:"t",n:"Tempo [s]"}],
+  model:{type:"car",
+    hotspots:[
+      {pos:[.8,0,0],title:"VELOCITÀ",value:"v = v₀+at",unit:"m/s"},
+      {pos:[-.8,0,0],title:"SPAZIO",value:"s=½at²",unit:"m"},
+      {pos:[0,.5,0],title:"MASSA",value:"m = 1500",unit:"kg"},
+      {pos:[0,-.25,.5],title:"FORZA",value:"F = ma",unit:"N"}
+    ]}},
+
+"dog":{icon:"🐕",label:"Cane",tagline:"Termoregolazione — Q = mcΔT",subject:"BIOLOGIA · FISICA",
+  main:"Q = m · c · ΔT",alt:"Φ = σ·ε·A·T⁴",
+  desc:"I mammiferi mantengono T≈37–39°C. Il calore metabolico è disperso per conduzione, convezione, irraggiamento ed evaporazione.",
+  fact:"Il cane non ha ghiandole sudoripare sul corpo: si raffredda solo ansimando.",
+  vars:[{s:"Q",n:"Calore metabolico [J]"},{s:"c",n:"Calore specifico"},{s:"ε",n:"Emissività ≈0.98"},{s:"T",n:"Temperatura [K]"}],
+  model:{type:"sphere",
+    hotspots:[
+      {pos:[0,.6,0],title:"TEMP",value:"T = 38.5",unit:"°C"},
+      {pos:[.6,0,0],title:"CALORE",value:"Q = mcΔT",unit:"J"},
+      {pos:[-.5,.3,0],title:"IRRAGG.",value:"σεAT⁴",unit:"W"},
+      {pos:[0,-.5,0],title:"MASSA",value:"m ≈ 25",unit:"kg"}
+    ]}},
+
+"cat":{icon:"🐈",label:"Gatto",tagline:"Conservazione — L = Iω = cost",subject:"FISICA · MECCANICA",
+  main:"L = I · ω = cost.",alt:"I₁ω₁ = I₂ω₂",
+  desc:"Il gatto si raddrizza cadendo conservando L=0: ruota metà corpo in un senso, l'altra metà nell'opposto.",
+  fact:"Il riflesso di raddrizzamento si completa in <0.1s a 30 cm d'altezza.",
+  vars:[{s:"L",n:"Momento angolare"},{s:"I",n:"Momento inerzia"},{s:"ω",n:"Vel. angolare"},{s:"cost.",n:"Si conserva sempre"}],
+  model:{type:"sphere",
+    hotspots:[
+      {pos:[0,.6,0],title:"ROTAZIONE",value:"I₁ω₁=I₂ω₂",unit:""},
+      {pos:[.6,0,0],title:"CONSERV.",value:"L = cost",unit:""},
+      {pos:[-.5,.3,0],title:"INERZIA",value:"I",unit:"kg·m²"},
+      {pos:[0,-.6,0],title:"MASSA",value:"m ≈ 4",unit:"kg"}
+    ]}},
+};
+
+const ALIAS={
+  "tvmonitor":"tv","sofa":"couch","pottedplant":"potted plant",
+  "diningtable":"dining table","cellphone":"cell phone",
+  "sportsball":"sports ball","mobilephone":"cell phone",
+  "remote":"tv","monitor":"tv","person":"person",
+};
+
+// ══════════════════════════════════════════════════════════════
+//  THREE.JS ENGINE — Professional Quality
+// ══════════════════════════════════════════════════════════════
+let R,S,C,AID,wireOn=false,explodeOn=false;
+let modelGroup=null; // group holding the model for explode
+const TS={a:false,lx:0,ly:0,pd:0,rx:.25,ry:0,z:1.0,vx:0,vy:0}; // added velocity for inertia
+
+function initThree(){
+  const cv=document.getElementById('tCanvas');
+  const wr=document.getElementById('tWrap');
+  R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
+  R.setPixelRatio(Math.min(devicePixelRatio,2.5));
+  R.setSize(wr.clientWidth,wr.clientHeight);
+  R.shadowMap.enabled=true;
+  R.shadowMap.type=THREE.PCFSoftShadowMap;
+  R.toneMapping=THREE.ACESFilmicToneMapping;
+  R.toneMappingExposure=1.1;
+  R.outputEncoding=THREE.sRGBEncoding;
+  S=new THREE.Scene();
+  C=new THREE.PerspectiveCamera(40,wr.clientWidth/wr.clientHeight,.01,100);
+  C.position.set(0,.3,3.5);
+  setupTouch(wr);
+}
+
+function resizeThree(){
+  const wr=document.getElementById('tWrap');
+  if(!R||!wr)return;
+  R.setSize(wr.clientWidth,wr.clientHeight);
+  if(C){C.aspect=wr.clientWidth/wr.clientHeight;C.updateProjectionMatrix();}
+}
+
+function setupTouch(el){
+  el.addEventListener('touchstart',e=>{
+    e.preventDefault();TS.a=true;TS.vx=0;TS.vy=0;
+    if(e.touches.length===1){TS.lx=e.touches[0].clientX;TS.ly=e.touches[0].clientY;}
+    else TS.pd=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  },{passive:false});
+  el.addEventListener('touchmove',e=>{
+    e.preventDefault();
+    if(e.touches.length===1){
+      const dx=(e.touches[0].clientX-TS.lx)*.012;
+      const dy=(e.touches[0].clientY-TS.ly)*.012;
+      TS.vy+=dx;TS.vx+=dy;
+      TS.ry+=dx;TS.rx+=dy;
+      TS.lx=e.touches[0].clientX;TS.ly=e.touches[0].clientY;
+    }else{
+      const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+      TS.z*=d/TS.pd;TS.z=Math.max(.3,Math.min(4,TS.z));TS.pd=d;
+    }
+  },{passive:false});
+  el.addEventListener('touchend',()=>{TS.a=false;});
+  let md=false,mlx=0,mly=0;
+  el.addEventListener('mousedown',e=>{md=true;mlx=e.clientX;mly=e.clientY;TS.a=true;TS.vx=0;TS.vy=0;});
+  window.addEventListener('mousemove',e=>{if(!md)return;
+    const dx=(e.clientX-mlx)*.008;const dy=(e.clientY-mly)*.008;
+    TS.vy+=dx;TS.vx+=dy;TS.ry+=dx;TS.rx+=dy;mlx=e.clientX;mly=e.clientY;});
+  window.addEventListener('mouseup',()=>{md=false;TS.a=false;});
+  el.addEventListener('wheel',e=>{TS.z*=e.deltaY>0?.93:1.07;TS.z=Math.max(.3,Math.min(4,TS.z));},{passive:true});
+}
+
+function resetCam(){TS.rx=.25;TS.ry=0;TS.z=1;TS.vx=0;TS.vy=0;}
+function toggleWire(){
+  wireOn=!wireOn;
+  if(!modelGroup)return;
+  modelGroup.traverse(o=>{
+    if(o.isMesh){
+      if(o.userData.isGhost){
+        o.visible=wireOn;
+      }else if(o.material){
+        if(wireOn){
+          o.userData._prevOpacity=o.material.opacity;
+          o.material.opacity=Math.min(o.material.opacity,.15);
+          o.material.wireframe=true;
+        }else{
+          o.material.opacity=o.userData._prevOpacity||o.material.opacity;
+          o.material.wireframe=false;
+        }
+      }
+    }
+  });
+}
+function toggleExplode(){
+  explodeOn=!explodeOn;
+  document.getElementById('explodeBtn').classList.toggle('active',explodeOn);
+  if(!modelGroup)return;
+  modelGroup.children.forEach(c=>{
+    if(c.userData.explodeDir){
+      const d=c.userData.explodeDir;
+      const f=explodeOn?.6:0;
+      c.position.set(d.x*f+c.userData.origPos.x,d.y*f+c.userData.origPos.y,d.z*f+c.userData.origPos.z);
+    }
+  });
+}
+
+// ── MATERIALS (Professional) ──
+function createMat(color,opts={}){
+  return new THREE.MeshPhongMaterial({
+    color:color,
+    transparent:true,
+    opacity:opts.opacity||.85,
+    shininess:opts.shininess||90,
+    specular:new THREE.Color(opts.specular||0x4488bb),
+    side:opts.side||THREE.FrontSide,
+    depthWrite:opts.depthWrite!==false,
+    flatShading:opts.flat||false,
+  });
+}
+function createGlassMat(color){
+  return new THREE.MeshPhongMaterial({
+    color:color,transparent:true,opacity:.18,
+    shininess:120,specular:new THREE.Color(0xffffff),
+    side:THREE.DoubleSide,depthWrite:false
+  });
+}
+function edgeMat(color){
+  return new THREE.LineBasicMaterial({color:color,transparent:true,opacity:.5});
+}
+function ghostMesh(geo,color){
+  const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
+    color:color,wireframe:true,transparent:true,opacity:.12}));
+  m.userData.isGhost=true;m.visible=false;return m;
+}
+
+function clearScene(){
+  if(AID)cancelAnimationFrame(AID);AID=null;
+  S.clear();modelGroup=null;
+  // Lighting — cinematic
+  S.add(new THREE.AmbientLight(0x8899bb,.4));
+  const key=new THREE.DirectionalLight(0xddeeff,1.2);
+  key.position.set(3,4,5);key.castShadow=true;S.add(key);
+  const fill=new THREE.DirectionalLight(0x5AC8FA,.5);
+  fill.position.set(-3,2,-3);S.add(fill);
+  const rim=new THREE.DirectionalLight(0x0A84FF,.6);
+  rim.position.set(0,-1,4);S.add(rim);
+  // subtle point light from below
+  const pL=new THREE.PointLight(0x0A84FF,.3,10);
+  pL.position.set(0,-2,0);S.add(pL);
+}
+
+function newGroup(){
+  modelGroup=new THREE.Group();
+  S.add(modelGroup);
+  return modelGroup;
+}
+
+function addToGroup(mesh,explodeDir){
+  if(!modelGroup)newGroup();
+  mesh.userData.origPos={x:mesh.position.x,y:mesh.position.y,z:mesh.position.z};
+  if(explodeDir)mesh.userData.explodeDir=explodeDir;
+  modelGroup.add(mesh);
+  return mesh;
+}
+
+function addMeshPro(geo,color,opts={}){
+  const g=newGroup();
+  const mat=createMat(color,opts);
+  const mesh=new THREE.Mesh(geo,mat);
+  const edges=new THREE.LineSegments(new THREE.EdgesGeometry(geo,22),edgeMat(color));
+  const ghost=ghostMesh(geo,color);
+  addToGroup(mesh,opts.explodeDir);
+  addToGroup(edges,opts.explodeDir);
+  addToGroup(ghost,opts.explodeDir);
+  return mesh;
+}
+
+// ── PROFESSIONAL MODEL BUILDERS ──
+
+function build_sphere(c){
+  const g=newGroup();
+  const mat=createMat(c,{opacity:.6,shininess:120,specular:0x88ccff});
+  const sphere=new THREE.Mesh(new THREE.SphereGeometry(.85,64,48),mat);
+  addToGroup(sphere);
+  // Wireframe overlay
+  const wf=new THREE.Mesh(new THREE.SphereGeometry(.86,24,16),
+    new THREE.MeshBasicMaterial({color:c,wireframe:true,transparent:true,opacity:.15}));
+  addToGroup(wf);
+  // Equatorial ring
+  const eqGeo=new THREE.TorusGeometry(.86,.012,8,100);
+  const eqMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.6});
+  addToGroup(new THREE.Mesh(eqGeo,eqMat));
+  // Meridian rings
+  [Math.PI/2,0].forEach((rot,i)=>{
+    const mGeo=new THREE.TorusGeometry(.86,.008,8,100);
+    const mMesh=new THREE.Mesh(mGeo,new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.35}));
+    if(rot)mMesh.rotation.x=rot;
+    else mMesh.rotation.y=Math.PI/2;
+    addToGroup(mMesh);
+  });
+  // Radius line
+  const pts=[new THREE.Vector3(0,0,0),new THREE.Vector3(.85,0,0)];
+  const rLine=new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({color:0xff6644,transparent:true,opacity:.8}));
+  addToGroup(rLine);
+  // Center dot
+  const cdot=new THREE.Mesh(new THREE.SphereGeometry(.04,16,12),
+    new THREE.MeshBasicMaterial({color:0xffffff}));
+  addToGroup(cdot);
+  addAxes();
+}
+
+function build_chair(c){
+  const g=newGroup();
+  // Seat — rounded box approximation
+  const seatGeo=new THREE.BoxGeometry(1.1,.08,1.05);
+  const seatMat=createMat(c,{opacity:.75,shininess:60});
+  const seat=new THREE.Mesh(seatGeo,seatMat);
+  seat.position.y=0.05;
+  addToGroup(seat,{x:0,y:.3,z:0});
+  // Seat edge
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(seatGeo,15),edgeMat(c)),{x:0,y:.3,z:0}).position.y=.05;
+  // Back — curved (multiple slats)
+  for(let i=-3;i<=3;i++){
+    const slat=new THREE.Mesh(new THREE.BoxGeometry(.06,1.0,.04),createMat(c,{opacity:.7}));
+    slat.position.set(i*.12,.6,-.48);
+    addToGroup(slat,{x:0,y:.2,z:-.4});
+  }
+  // Back frame top
+  const topRail=new THREE.Mesh(new THREE.BoxGeometry(1.1,.06,.06),createMat(c,{opacity:.8}));
+  topRail.position.set(0,1.12,-.48);
+  addToGroup(topRail,{x:0,y:.3,z:-.4});
+  // 4 legs — tapered
+  const legPositions=[[.45,-.55,.42],[-.45,-.55,.42],[.45,-.55,-.42],[-.45,-.55,-.42]];
+  legPositions.forEach(([x,y,z],i)=>{
+    const legGeo=new THREE.CylinderGeometry(.03,.04,.95,12);
+    const leg=new THREE.Mesh(legGeo,createMat(c,{opacity:.8}));
+    leg.position.set(x,y,z);
+    const dir=new THREE.Vector3(x>0?.3:-.3,-.3,z>0?.3:-.3);
+    addToGroup(leg,dir);
+    addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(legGeo,15),edgeMat(c)),dir).position.set(x,y,z);
+  });
+  // Cross braces
+  const braceY=-.65;
+  [[.45,braceY,.42,-.45,braceY,-.42],[-.45,braceY,.42,.45,braceY,-.42]].forEach(pts=>{
+    const bg=new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(pts[0],pts[1],pts[2]),new THREE.Vector3(pts[3],pts[4],pts[5])]);
+    addToGroup(new THREE.Line(bg,new THREE.LineBasicMaterial({color:c,transparent:true,opacity:.3})));
+  });
+  // Shadow disc
+  const shadowGeo=new THREE.CircleGeometry(.6,32);
+  const shadowMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.08});
+  const shadow=new THREE.Mesh(shadowGeo,shadowMat);
+  shadow.rotation.x=-Math.PI/2;shadow.position.y=-1.05;
+  addToGroup(shadow);
+  addAxes();
+}
+
+function build_table(c){
+  const g=newGroup();
+  const topGeo=new THREE.BoxGeometry(2.0,.08,1.15);
+  const top=new THREE.Mesh(topGeo,createMat(c,{opacity:.7,shininess:100}));
+  top.position.y=0.04;
+  addToGroup(top,{x:0,y:.3,z:0});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(topGeo,15),edgeMat(c)),{x:0,y:.3,z:0}).position.y=.04;
+  [[.85,-.75,.48],[-.85,-.75,.48],[.85,-.75,-.48],[-.85,-.75,-.48]].forEach(([x,y,z])=>{
+    const lG=new THREE.BoxGeometry(.07,1.5,.07);
+    const l=new THREE.Mesh(lG,createMat(c,{opacity:.75}));
+    l.position.set(x,y,z);
+    addToGroup(l,{x:x>0?.3:-.3,y:-.2,z:z>0?.3:-.3});
+    addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(lG,15),edgeMat(c)),
+      {x:x>0?.3:-.3,y:-.2,z:z>0?.3:-.3}).position.set(x,y,z);
+  });
+  addAxes();
+}
+
+function build_human(c){
+  const g=newGroup();
+  const skinC=0x7ac0e8;
+  // Head
+  const headGeo=new THREE.SphereGeometry(.2,32,24);
+  const head=new THREE.Mesh(headGeo,createMat(skinC,{opacity:.7,shininess:80}));
+  head.position.y=1.15;
+  addToGroup(head,{x:0,y:.4,z:0});
+  // Neck
+  const neckGeo=new THREE.CylinderGeometry(.06,.08,.12,16);
+  const neck=new THREE.Mesh(neckGeo,createMat(skinC,{opacity:.6}));
+  neck.position.y=.92;
+  addToGroup(neck,{x:0,y:.2,z:0});
+  // Torso — tapered
+  const torsoGeo=new THREE.CylinderGeometry(.2,.26,.6,24,1);
+  const torso=new THREE.Mesh(torsoGeo,createMat(c,{opacity:.65}));
+  torso.position.y=.55;
+  addToGroup(torso,{x:0,y:.15,z:0});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(torsoGeo,20),edgeMat(c)),{x:0,y:.15,z:0}).position.y=.55;
+  // Pelvis
+  const pelvisGeo=new THREE.CylinderGeometry(.26,.2,.22,24,1);
+  const pelvis=new THREE.Mesh(pelvisGeo,createMat(c,{opacity:.6}));
+  pelvis.position.y=.14;
+  addToGroup(pelvis,{x:0,y:0,z:0});
+  // Arms
+  [[-1,1],[1,-1]].forEach(([side,_])=>{
+    // Upper
+    const uaGeo=new THREE.CylinderGeometry(.055,.05,.35,12);
+    const ua=new THREE.Mesh(uaGeo,createMat(skinC,{opacity:.6}));
+    ua.position.set(side*.32,.68,0);ua.rotation.z=side*.15;
+    addToGroup(ua,{x:side*.5,y:.1,z:0});
+    // Lower
+    const laGeo=new THREE.CylinderGeometry(.045,.04,.32,12);
+    const la=new THREE.Mesh(laGeo,createMat(skinC,{opacity:.55}));
+    la.position.set(side*.36,.37,0);la.rotation.z=side*.1;
+    addToGroup(la,{x:side*.5,y:-.1,z:0});
+  });
+  // Legs
+  [[-1],[1]].forEach(([side])=>{
+    const ulGeo=new THREE.CylinderGeometry(.09,.07,.42,16);
+    const ul=new THREE.Mesh(ulGeo,createMat(c,{opacity:.6}));
+    ul.position.set(side*.14,-.2,0);
+    addToGroup(ul,{x:side*.3,y:-.3,z:0});
+    const llGeo=new THREE.CylinderGeometry(.065,.055,.42,16);
+    const ll=new THREE.Mesh(llGeo,createMat(skinC,{opacity:.55}));
+    ll.position.set(side*.14,-.6,0);
+    addToGroup(ll,{x:side*.3,y:-.4,z:0});
+    // Foot
+    const footGeo=new THREE.BoxGeometry(.1,.05,.18);
+    const foot=new THREE.Mesh(footGeo,createMat(c,{opacity:.65}));
+    foot.position.set(side*.14,-.83,.03);
+    addToGroup(foot,{x:side*.3,y:-.5,z:.1});
+  });
+  // Floor plane
+  const flGeo=new THREE.CircleGeometry(.8,32);
+  const fl=new THREE.Mesh(flGeo,new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.06}));
+  fl.rotation.x=-Math.PI/2;fl.position.y=-.86;
+  addToGroup(fl);
+  // Force arrows
+  // Weight (red down)
+  addArrow(g,new THREE.Vector3(0,.4,0),new THREE.Vector3(0,-1,0),.8,0xff4444,'P=mg ↓');
+  // Normal (green up)
+  addArrow(g,new THREE.Vector3(0,-.85,0),new THREE.Vector3(0,1,0),.7,0x44dd66,'N ↑');
+  addAxes();
+}
+
+function addArrow(group,origin,dir,length,color,label){
+  const arrowHelper=new THREE.ArrowHelper(dir.normalize(),origin,length,color,.08,.06);
+  arrowHelper.line.material.transparent=true;arrowHelper.line.material.opacity=.85;
+  arrowHelper.cone.material.transparent=true;arrowHelper.cone.material.opacity=.85;
+  addToGroup(arrowHelper);
+}
+
+function build_pendulum(c){
+  const g=newGroup();
+  // Support bar
+  const barGeo=new THREE.BoxGeometry(1.2,.06,.06);
+  const bar=new THREE.Mesh(barGeo,createMat(0x888899,{opacity:.7}));
+  bar.position.y=1.0;
+  addToGroup(bar);
+  // Pivot point
+  const pivGeo=new THREE.SphereGeometry(.05,16,12);
+  const piv=new THREE.Mesh(pivGeo,new THREE.MeshBasicMaterial({color:0xffffff}));
+  piv.position.y=.97;
+  addToGroup(piv);
+  // Bob (sphere)
+  const bobGeo=new THREE.SphereGeometry(.18,32,24);
+  const bobMat=createMat(c,{opacity:.8,shininess:120,specular:0xaaddff});
+  const bob=new THREE.Mesh(bobGeo,bobMat);
+  bob.userData.isBob=true;
+  addToGroup(bob);
+  // Wire overlay on bob
+  const bobWire=new THREE.Mesh(new THREE.SphereGeometry(.185,12,8),
+    new THREE.MeshBasicMaterial({color:c,wireframe:true,transparent:true,opacity:.2}));
+  bobWire.userData.isBobWire=true;
+  addToGroup(bobWire);
+  // String
+  const strGeo=new THREE.BufferGeometry();
+  const strVerts=new Float32Array(6);
+  strGeo.setAttribute('position',new THREE.BufferAttribute(strVerts,3));
+  const strLine=new THREE.Line(strGeo,new THREE.LineBasicMaterial({color:0xdddddd,transparent:true,opacity:.7}));
+  strLine.userData.isString=true;
+  addToGroup(strLine);
+  addAxes();
+
+  // Animation
+  let t=0;
+  const L=1.6;
+  function loop(){
+    AID=requestAnimationFrame(loop);
+    t+=.025;
+    const angle=.4*Math.sin(t)*Math.exp(-0.001*t%100);
+    const bx=L*Math.sin(angle);
+    const by=.97-L*Math.cos(angle);
+    modelGroup.traverse(o=>{
+      if(o.userData.isBob||o.userData.isBobWire){o.position.set(bx,by,0);}
+      if(o.userData.isString){
+        const pos=o.geometry.attributes.position.array;
+        pos[0]=0;pos[1]=.97;pos[2]=0;
+        pos[3]=bx;pos[4]=by;pos[5]=0;
+        o.geometry.attributes.position.needsUpdate=true;
+      }
+    });
+    // Inertia rotation
+    if(!TS.a){TS.vy*=.98;TS.ry+=TS.vy*.1||.003;}
+    modelGroup.rotation.y=TS.ry;modelGroup.rotation.x=TS.rx;
+    C.position.z=3.5/TS.z;C.lookAt(0,.1,0);
+    R.render(S,C);
+    updateARLabels();
+  }
+  loop();
+  return true;
+}
+
+function build_bottle(c){
+  const g=newGroup();
+  // Body (cylinder)
+  const bodyGeo=new THREE.CylinderGeometry(.32,.35,.9,48,1);
+  const body=new THREE.Mesh(bodyGeo,createMat(c,{opacity:.45,shininess:120,specular:0xaaddff}));
+  body.position.y=-.25;
+  addToGroup(body,{x:0,y:-.2,z:0});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo,20),edgeMat(c)),{x:0,y:-.2,z:0}).position.y=-.25;
+  // Shoulder taper
+  const shoulderGeo=new THREE.CylinderGeometry(.12,.32,.3,48,1);
+  const shoulder=new THREE.Mesh(shoulderGeo,createMat(c,{opacity:.4}));
+  shoulder.position.y=.35;
+  addToGroup(shoulder,{x:0,y:.2,z:0});
+  // Neck
+  const neckGeo=new THREE.CylinderGeometry(.1,.12,.35,32,1);
+  const neck=new THREE.Mesh(neckGeo,createMat(c,{opacity:.5}));
+  neck.position.y=.7;
+  addToGroup(neck,{x:0,y:.4,z:0});
+  // Liquid inside (partial fill, semi-transparent)
+  const liqGeo=new THREE.CylinderGeometry(.3,.33,.5,48,1);
+  const liqMat=new THREE.MeshPhongMaterial({color:0x0066cc,transparent:true,opacity:.25,shininess:100});
+  const liq=new THREE.Mesh(liqGeo,liqMat);
+  liq.position.y=-.45;
+  addToGroup(liq);
+  // Pressure gradient lines
+  for(let i=0;i<5;i++){
+    const y=-.7+i*.15;
+    const opacity=.15+(.7-y)*.12;
+    const ringGeo=new THREE.TorusGeometry(.33,.005,6,40);
+    const ring=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:0x0088ff,transparent:true,opacity:opacity}));
+    ring.rotation.x=Math.PI/2;ring.position.y=y;
+    addToGroup(ring);
+  }
+  addAxes();
+}
+
+function build_cup(c){
+  const g=newGroup();
+  // Cup body — slightly tapered cylinder
+  const bodyGeo=new THREE.CylinderGeometry(.38,.32,.7,48,1,true);
+  const body=new THREE.Mesh(bodyGeo,createMat(c,{opacity:.55,shininess:100,side:THREE.DoubleSide}));
+  addToGroup(body,{x:0,y:0,z:0});
+  // Bottom
+  const botGeo=new THREE.CircleGeometry(.32,48);
+  const bot=new THREE.Mesh(botGeo,createMat(c,{opacity:.65}));
+  bot.rotation.x=-Math.PI/2;bot.position.y=-.35;
+  addToGroup(bot);
+  // Handle
+  const handleGeo=new THREE.TorusGeometry(.18,.03,12,24,Math.PI);
+  const handle=new THREE.Mesh(handleGeo,createMat(c,{opacity:.7}));
+  handle.rotation.y=Math.PI/2;handle.rotation.z=-Math.PI/2;
+  handle.position.set(.48,0,0);
+  addToGroup(handle,{x:.5,y:0,z:0});
+  // Liquid surface
+  const liqGeo=new THREE.CircleGeometry(.36,48);
+  const liq=new THREE.Mesh(liqGeo,new THREE.MeshPhongMaterial({color:0x8B4513,transparent:true,opacity:.4}));
+  liq.rotation.x=-Math.PI/2;liq.position.y=.2;
+  addToGroup(liq);
+  // Steam particles (just vertical lines)
+  for(let i=0;i<5;i++){
+    const x=(Math.random()-.5)*.3;
+    const z=(Math.random()-.5)*.3;
+    const pts=[new THREE.Vector3(x,.35,z),new THREE.Vector3(x+Math.random()*.05,.7+Math.random()*.2,z)];
+    addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.15})));
+  }
+  addAxes();
+}
+
+function build_laptop(c){
+  const g=newGroup();
+  // Base
+  const baseGeo=new THREE.BoxGeometry(1.8,.06,1.1);
+  const base=new THREE.Mesh(baseGeo,createMat(0x556688,{opacity:.75,shininess:100}));
+  base.position.y=-.03;
+  addToGroup(base,{x:0,y:-.3,z:.2});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(baseGeo,15),edgeMat(c)),{x:0,y:-.3,z:.2}).position.y=-.03;
+  // Screen (angled)
+  const scrGeo=new THREE.BoxGeometry(1.75,.04,1.15);
+  const scr=new THREE.Mesh(scrGeo,createMat(0x445566,{opacity:.75}));
+  scr.position.set(0,.55,-.55);scr.rotation.x=-1.15;
+  addToGroup(scr,{x:0,y:.4,z:-.4});
+  // Screen face (brighter)
+  const faceGeo=new THREE.PlaneGeometry(1.6,1.0);
+  const face=new THREE.Mesh(faceGeo,new THREE.MeshBasicMaterial({color:0x1a2a44,transparent:true,opacity:.6}));
+  face.position.set(0,.56,-.52);face.rotation.x=-1.15+Math.PI;
+  addToGroup(face,{x:0,y:.4,z:-.4});
+  // Keyboard dots
+  for(let r=0;r<4;r++){
+    for(let k=0;k<10;k++){
+      const kGeo=new THREE.BoxGeometry(.1,.01,.08);
+      const key=new THREE.Mesh(kGeo,new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.1}));
+      key.position.set(-.72+k*.16,.01,-.3+r*.2);
+      addToGroup(key);
+    }
+  }
+  addAxes();
+}
+
+function build_flatscreen(c){
+  const g=newGroup();
+  const frameGeo=new THREE.BoxGeometry(2.0,1.2,.06);
+  const frame=new THREE.Mesh(frameGeo,createMat(0x222233,{opacity:.8,shininess:80}));
+  addToGroup(frame,{x:0,y:0,z:0});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(frameGeo,15),edgeMat(c)));
+  // Screen surface
+  const scrGeo=new THREE.PlaneGeometry(1.85,1.05);
+  const scr=new THREE.Mesh(scrGeo,new THREE.MeshBasicMaterial({color:0x0a1428,transparent:true,opacity:.7}));
+  scr.position.z=.035;
+  addToGroup(scr);
+  // Pixel grid effect
+  for(let i=0;i<6;i++){
+    const lineGeo=new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-.9,.5-i*.2,.04),new THREE.Vector3(.9,.5-i*.2,.04)]);
+    addToGroup(new THREE.Line(lineGeo,new THREE.LineBasicMaterial({color:c,transparent:true,opacity:.08})));
+  }
+  // Stand
+  const standGeo=new THREE.BoxGeometry(.15,.4,.15);
+  const stand=new THREE.Mesh(standGeo,createMat(0x333344,{opacity:.7}));
+  stand.position.y=-.8;
+  addToGroup(stand,{x:0,y:-.3,z:0});
+  const standBase=new THREE.Mesh(new THREE.BoxGeometry(.6,.04,.3),createMat(0x333344,{opacity:.7}));
+  standBase.position.y=-1.0;
+  addToGroup(standBase,{x:0,y:-.4,z:0});
+  addAxes();
+}
+
+function build_phone(c){
+  const g=newGroup();
+  // Body — rounded box approximation
+  const bodyGeo=new THREE.BoxGeometry(.55,1.15,.05);
+  const body=new THREE.Mesh(bodyGeo,createMat(0x333344,{opacity:.85,shininess:120}));
+  addToGroup(body);
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo,15),edgeMat(c)));
+  // Screen
+  const scrGeo=new THREE.PlaneGeometry(.48,1.05);
+  const scr=new THREE.Mesh(scrGeo,new THREE.MeshBasicMaterial({color:0x0a1428,transparent:true,opacity:.65}));
+  scr.position.z=.03;
+  addToGroup(scr);
+  // Camera bump
+  const camGeo=new THREE.CylinderGeometry(.04,.04,.02,16);
+  const cam=new THREE.Mesh(camGeo,createMat(0x222233,{opacity:.9}));
+  cam.rotation.x=Math.PI/2;cam.position.set(-.12,.42,-.03);
+  addToGroup(cam);
+  // EM wave visualization
+  const wavePts=[];
+  for(let i=0;i<=60;i++){
+    const t=i/60*Math.PI*6;
+    wavePts.push(new THREE.Vector3(.12*Math.sin(t),.6+i*.015,0));
+  }
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(wavePts),
+    new THREE.LineBasicMaterial({color:0x0A84FF,transparent:true,opacity:.35})));
+  addAxes();
+}
+
+function build_book(c){
+  const g=newGroup();
+  // Cover
+  const coverGeo=new THREE.BoxGeometry(1.0,1.45,.04);
+  const cover=new THREE.Mesh(coverGeo,createMat(c,{opacity:.7,shininess:60}));
+  cover.position.z=.09;
+  addToGroup(cover,{x:0,y:0,z:.15});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(coverGeo,15),edgeMat(c)),{x:0,y:0,z:.15}).position.z=.09;
+  // Back cover
+  const backGeo=new THREE.BoxGeometry(1.0,1.45,.04);
+  const back=new THREE.Mesh(backGeo,createMat(c,{opacity:.65}));
+  back.position.z=-.09;
+  addToGroup(back,{x:0,y:0,z:-.15});
+  // Pages
+  const pagesGeo=new THREE.BoxGeometry(.95,1.4,.12);
+  const pages=new THREE.Mesh(pagesGeo,createMat(0xeeeedd,{opacity:.5,shininess:30}));
+  addToGroup(pages);
+  // Spine
+  const spineGeo=new THREE.BoxGeometry(.04,1.45,.22);
+  const spine=new THREE.Mesh(spineGeo,createMat(c,{opacity:.75}));
+  spine.position.x=-.52;
+  addToGroup(spine,{x:-.3,y:0,z:0});
+  // Page lines
+  for(let i=0;i<8;i++){
+    const lGeo=new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-.42,.6-i*.16,.115),new THREE.Vector3(.42,.6-i*.16,.115)]);
+    addToGroup(new THREE.Line(lGeo,new THREE.LineBasicMaterial({color:0x999988,transparent:true,opacity:.15})));
+  }
+  addAxes();
+}
+
+function build_plant(c){
+  const g=newGroup();
+  // Pot
+  const potGeo=new THREE.CylinderGeometry(.3,.22,.45,32,1);
+  const pot=new THREE.Mesh(potGeo,createMat(0xcc7744,{opacity:.7,shininess:40}));
+  pot.position.y=-.55;
+  addToGroup(pot,{x:0,y:-.4,z:0});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(potGeo,20),edgeMat(0xcc7744)),{x:0,y:-.4,z:0}).position.y=-.55;
+  // Soil
+  const soilGeo=new THREE.CircleGeometry(.29,32);
+  const soil=new THREE.Mesh(soilGeo,new THREE.MeshBasicMaterial({color:0x554422,transparent:true,opacity:.6}));
+  soil.rotation.x=-Math.PI/2;soil.position.y=-.32;
+  addToGroup(soil);
+  // Stem
+  const stemPts=[new THREE.Vector3(0,-.3,0),new THREE.Vector3(.02,.1,.01),new THREE.Vector3(-.01,.5,.02),new THREE.Vector3(.01,.8,0)];
+  const stemCurve=new THREE.CatmullRomCurve3(stemPts);
+  const stemGeo=new THREE.TubeGeometry(stemCurve,20,.025,8,false);
+  addToGroup(new THREE.Mesh(stemGeo,createMat(0x44aa44,{opacity:.7})));
+  // Leaves
+  const leafAngles=[0,Math.PI*.5,Math.PI,Math.PI*1.5,Math.PI*.3,Math.PI*.8];
+  const leafHeights=[.3,.5,.65,.4,.7,.55];
+  leafAngles.forEach((angle,i)=>{
+    const leafGeo=new THREE.SphereGeometry(.18,16,8);
+    leafGeo.scale(1,.3,.5);
+    const leaf=new THREE.Mesh(leafGeo,createMat(0x33cc55,{opacity:.55,shininess:60}));
+    const h=leafHeights[i];
+    leaf.position.set(Math.cos(angle)*.2,h,Math.sin(angle)*.2);
+    leaf.rotation.set(-.2,angle,.3);
+    addToGroup(leaf,{x:Math.cos(angle)*.3,y:.2,z:Math.sin(angle)*.3});
+  });
+  // CO2/O2 arrows (small indicators)
+  addArrow(g,new THREE.Vector3(-.5,.5,0),new THREE.Vector3(1,0,0),.3,0x44aaff,'CO₂→');
+  addArrow(g,new THREE.Vector3(.5,.6,0),new THREE.Vector3(1,.5,0),.3,0x44ff66,'→O₂');
+  addAxes();
+}
+
+function build_vase(c){
+  const g=newGroup();
+  const pts=[
+    new THREE.Vector2(0,-1.1),new THREE.Vector2(.28,-.95),
+    new THREE.Vector2(.48,-.6),new THREE.Vector2(.52,-.2),
+    new THREE.Vector2(.42,.15),new THREE.Vector2(.34,.5),
+    new THREE.Vector2(.42,.8),new THREE.Vector2(.38,.95),
+    new THREE.Vector2(.2,1.1),
+  ];
+  const latheGeo=new THREE.LatheGeometry(pts,64);
+  const vase=new THREE.Mesh(latheGeo,createMat(c,{opacity:.55,shininess:120,specular:0xaaddff,side:THREE.DoubleSide}));
+  addToGroup(vase);
+  const wireGeo=new THREE.LatheGeometry(pts,16);
+  addToGroup(new THREE.Mesh(wireGeo,new THREE.MeshBasicMaterial({color:c,wireframe:true,transparent:true,opacity:.12})));
+  // Profile curve line
+  const curvePts=pts.map(p=>new THREE.Vector3(p.x,p.y,0));
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(curvePts),
+    new THREE.LineBasicMaterial({color:0xff6644,transparent:true,opacity:.7})));
+  // Revolution axis
+  const axisPts=[new THREE.Vector3(0,-1.3,0),new THREE.Vector3(0,1.3,0)];
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(axisPts),
+    new THREE.LineDashedMaterial({color:0xffffff,dashSize:.08,gapSize:.05,transparent:true,opacity:.3})));
+  addAxes();
+}
+
+function build_paraboloid(c){
+  const g=newGroup();
+  const pts=[];
+  for(let i=0;i<=32;i++){
+    const t=i/32;pts.push(new THREE.Vector2(.85*t,.95*t*t-.48));
+  }
+  const latheGeo=new THREE.LatheGeometry(pts,64);
+  addToGroup(new THREE.Mesh(latheGeo,createMat(c,{opacity:.5,shininess:100,side:THREE.DoubleSide})));
+  addToGroup(new THREE.Mesh(new THREE.LatheGeometry(pts,16),
+    new THREE.MeshBasicMaterial({color:c,wireframe:true,transparent:true,opacity:.12})));
+  // Focus point
+  const focGeo=new THREE.SphereGeometry(.05,16,12);
+  const foc=new THREE.Mesh(focGeo,new THREE.MeshBasicMaterial({color:0xffaa00}));
+  foc.position.y=.1;
+  addToGroup(foc);
+  // Directrix line
+  addToGroup(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-1,-.6,0),new THREE.Vector3(1,-.6,0)]),
+    new THREE.LineDashedMaterial({color:0xff6644,dashSize:.06,gapSize:.04,transparent:true,opacity:.4})));
+  addAxes();
+}
+
+function build_door(c){
+  const g=newGroup();
+  // Door panel
+  const panelGeo=new THREE.BoxGeometry(.04,2.1,1.0);
+  const panel=new THREE.Mesh(panelGeo,createMat(c,{opacity:.6,shininess:60}));
+  addToGroup(panel);
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(panelGeo,15),edgeMat(c)));
+  // Door panel detail
+  const insetGeo=new THREE.BoxGeometry(.01,0.6,.35);
+  [[0,.4,0],[0,-.3,0]].forEach(([x,y,z])=>{
+    const inset=new THREE.Mesh(insetGeo,createMat(c,{opacity:.45}));
+    inset.position.set(.025,y,z);
+    addToGroup(inset);
+  });
+  // Handle
+  const hGeo=new THREE.CylinderGeometry(.015,.015,.15,8);
+  const h=new THREE.Mesh(hGeo,createMat(0xddcc88,{opacity:.85}));
+  h.position.set(.03,0,.38);h.rotation.x=Math.PI/2;
+  addToGroup(h);
+  // Hinge axis
+  addToGroup(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.02,-1.05,-.5),new THREE.Vector3(-.02,1.05,-.5)]),
+    new THREE.LineDashedMaterial({color:0xff6644,dashSize:.08,gapSize:.05,transparent:true,opacity:.5})));
+  // Moment arm
+  addToGroup(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,-.5),new THREE.Vector3(0,0,.4)]),
+    new THREE.LineBasicMaterial({color:0x44dd66,transparent:true,opacity:.5})));
+  addAxes();
+}
+
+function build_fridge(c){
+  const g=newGroup();
+  // Main body
+  const bodyGeo=new THREE.BoxGeometry(1.0,2.0,.85);
+  const body=new THREE.Mesh(bodyGeo,createMat(c,{opacity:.55,shininess:100}));
+  addToGroup(body);
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo,15),edgeMat(c)));
+  // Door line
+  addToGroup(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-.5,.3,.43),new THREE.Vector3(.5,.3,.43)]),
+    new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.3})));
+  // Handles
+  [.7,-.35].forEach(y=>{
+    const hGeo=new THREE.BoxGeometry(.04,.2,.04);
+    const h=new THREE.Mesh(hGeo,createMat(0xaabbcc,{opacity:.7}));
+    h.position.set(.42,y,.45);
+    addToGroup(h);
+  });
+  // Temperature zones
+  const zoneColors=[0x4488ff,0x88ccff];
+  [[0,.7,.43,.9,.55],[0,-.45,.43,.9,.7]].forEach(([x,y,z,w,h],i)=>{
+    const zGeo=new THREE.PlaneGeometry(w,h);
+    const zone=new THREE.Mesh(zGeo,new THREE.MeshBasicMaterial({color:zoneColors[i],transparent:true,opacity:.08}));
+    zone.position.set(x,y,z);
+    addToGroup(zone);
+  });
+  addAxes();
+}
+
+function build_wheel(c){
+  const g=newGroup();
+  // Torus (tire)
+  const tireGeo=new THREE.TorusGeometry(.7,.12,24,64);
+  const tire=new THREE.Mesh(tireGeo,createMat(c,{opacity:.6,shininess:100}));
+  addToGroup(tire);
+  addToGroup(new THREE.Mesh(new THREE.TorusGeometry(.71,.13,8,32),
+    new THREE.MeshBasicMaterial({color:c,wireframe:true,transparent:true,opacity:.12})));
+  // Hub
+  const hubGeo=new THREE.CylinderGeometry(.08,.08,.1,24);
+  const hub=new THREE.Mesh(hubGeo,createMat(0xdddddd,{opacity:.8}));
+  hub.rotation.x=Math.PI/2;
+  addToGroup(hub);
+  // Spokes
+  for(let i=0;i<12;i++){
+    const angle=i/12*Math.PI*2;
+    const pts=[new THREE.Vector3(0,0,0),
+      new THREE.Vector3(Math.cos(angle)*.58,Math.sin(angle)*.58,0)];
+    addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({color:0xaabbcc,transparent:true,opacity:.45})));
+  }
+  // Rotation axis
+  addToGroup(new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,-.5),new THREE.Vector3(0,0,.5)]),
+    new THREE.LineDashedMaterial({color:0xff6644,dashSize:.06,gapSize:.04,transparent:true,opacity:.4})));
+  // Angular velocity arrow (circular)
+  const arcPts=[];
+  for(let i=0;i<=20;i++){
+    const a=i/20*Math.PI*1.5;
+    arcPts.push(new THREE.Vector3(Math.cos(a)*1.0,Math.sin(a)*1.0,0));
+  }
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(arcPts),
+    new THREE.LineBasicMaterial({color:0x44dd66,transparent:true,opacity:.4})));
+  addAxes();
+}
+
+function build_car(c){
+  const g=newGroup();
+  // Lower body
+  const bodyGeo=new THREE.BoxGeometry(2.2,.55,.95);
+  const body=new THREE.Mesh(bodyGeo,createMat(c,{opacity:.6,shininess:80}));
+  body.position.y=-.1;
+  addToGroup(body,{x:0,y:0,z:0});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo,15),edgeMat(c)),{x:0,y:0,z:0}).position.y=-.1;
+  // Cabin
+  const cabGeo=new THREE.BoxGeometry(1.1,.45,.85);
+  const cab=new THREE.Mesh(cabGeo,createGlassMat(c));
+  cab.position.y=.38;
+  addToGroup(cab,{x:0,y:.3,z:0});
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(cabGeo,15),edgeMat(c)),{x:0,y:.3,z:0}).position.y=.38;
+  // Wheels
+  const wheelPositions=[[.7,-.42,.5],[-.7,-.42,.5],[.7,-.42,-.5],[-.7,-.42,-.5]];
+  wheelPositions.forEach(([x,y,z])=>{
+    const wGeo=new THREE.CylinderGeometry(.15,.15,.08,24);
+    const w=new THREE.Mesh(wGeo,createMat(0x444455,{opacity:.8}));
+    w.rotation.x=Math.PI/2;w.position.set(x,y,z);
+    addToGroup(w);
+  });
+  // Velocity arrow
+  addArrow(g,new THREE.Vector3(1.3,-.1,0),new THREE.Vector3(1,0,0),.6,0x44dd66,'v');
+  addAxes();
+}
+
+function build_lamp(c){
+  const g=newGroup();
+  // Bulb (sphere)
+  const bulbGeo=new THREE.SphereGeometry(.5,48,36);
+  const bulb=new THREE.Mesh(bulbGeo,createMat(c,{opacity:.45,shininess:140,specular:0xffffff}));
+  bulb.position.y=.3;
+  addToGroup(bulb,{x:0,y:.3,z:0});
+  addToGroup(new THREE.Mesh(new THREE.SphereGeometry(.51,16,10),
+    new THREE.MeshBasicMaterial({color:c,wireframe:true,transparent:true,opacity:.12})),{x:0,y:.3,z:0}).position.y=.3;
+  // Glow effect — larger transparent sphere
+  const glowGeo=new THREE.SphereGeometry(.65,24,18);
+  const glow=new THREE.Mesh(glowGeo,new THREE.MeshBasicMaterial({color:0xffffcc,transparent:true,opacity:.05}));
+  glow.position.y=.3;
+  addToGroup(glow);
+  // Base
+  const baseGeo=new THREE.CylinderGeometry(.2,.25,.35,32);
+  const base=new THREE.Mesh(baseGeo,createMat(0x888899,{opacity:.7}));
+  base.position.y=-.35;
+  addToGroup(base,{x:0,y:-.3,z:0});
+  // Screw thread
+  const threadGeo=new THREE.CylinderGeometry(.18,.2,.2,24);
+  const thread=new THREE.Mesh(threadGeo,createMat(0xddcc88,{opacity:.65}));
+  thread.position.y=-.1;
+  addToGroup(thread,{x:0,y:-.15,z:0});
+  // Light rays
+  for(let i=0;i<8;i++){
+    const angle=i/8*Math.PI*2;
+    const pts=[
+      new THREE.Vector3(Math.cos(angle)*.52,.3+Math.sin(angle)*.52,0),
+      new THREE.Vector3(Math.cos(angle)*1.0,.3+Math.sin(angle)*1.0,0)
+    ];
+    addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({color:0xffee88,transparent:true,opacity:.15})));
+  }
+  addAxes();
+}
+
+function build_refraction(c){
+  const g=newGroup();
+  // Glass slab
+  const slabGeo=new THREE.BoxGeometry(2.2,.6,.8);
+  const slab=new THREE.Mesh(slabGeo,createGlassMat(0xaaddff));
+  addToGroup(slab);
+  addToGroup(new THREE.LineSegments(new THREE.EdgesGeometry(slabGeo,15),edgeMat(c)));
+  // Incident ray
+  const incPts=[new THREE.Vector3(-1.0,.9,0),new THREE.Vector3(0,.3,0)];
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(incPts),
+    new THREE.LineBasicMaterial({color:0xffaa00,transparent:true,opacity:.85})));
+  // Refracted ray (inside glass)
+  const refPts=[new THREE.Vector3(0,.3,0),new THREE.Vector3(.35,-.3,0)];
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(refPts),
+    new THREE.LineBasicMaterial({color:c,transparent:true,opacity:.85})));
+  // Exit ray
+  const exitPts=[new THREE.Vector3(.35,-.3,0),new THREE.Vector3(1.0,-.9,0)];
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(exitPts),
+    new THREE.LineBasicMaterial({color:0xffaa00,transparent:true,opacity:.85})));
+  // Normal lines (dashed)
+  [[0,.9,0,0,-.9,0],[.35,.5,0,.35,-.9,0]].forEach(([x1,y1,z1,x2,y2,z2])=>{
+    const g2=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1,y1,z1),new THREE.Vector3(x2,y2,z2)]);
+    const dl=new THREE.Line(g2,new THREE.LineDashedMaterial({color:0xffffff,dashSize:.06,gapSize:.04,transparent:true,opacity:.35}));
+    dl.computeLineDistances();
+    addToGroup(dl);
+  });
+  // Angle arcs
+  const arc1=[];
+  for(let i=0;i<=12;i++){const a=Math.PI/2-i/12*.5;arc1.push(new THREE.Vector3(Math.cos(a)*.25,.3+Math.sin(a)*.25,0));}
+  addToGroup(new THREE.Line(new THREE.BufferGeometry().setFromPoints(arc1),
+    new THREE.LineBasicMaterial({color:0xffaa00,transparent:true,opacity:.6})));
+  addAxes();
+}
+
+function addAxes(){
+  if(!modelGroup)return;
+  const len=1.2;
+  [[1,0,0,0xff4444],[0,1,0,0x44cc44],[0,0,1,0x4477ff]].forEach(([x,y,z,col])=>{
+    const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(x*len,y*len,z*len)]);
+    const line=new THREE.Line(g,new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.15}));
+    addToGroup(line);
+  });
+}
+
+// ── Main buildModel dispatcher ──
+let _currentData=null;
+function buildModel(data){
+  clearScene();
+  wireOn=false;explodeOn=false;
+  document.getElementById('explodeBtn').classList.remove('active');
+  TS.rx=.25;TS.ry=0;TS.z=1.0;TS.vx=0;TS.vy=0;
+  _currentData=data;
+  const c=0x5AC8FA;
+  const t=data.model.type;
+  let hasOwnLoop=false;
+  newGroup();
+  if(t==='sphere')build_sphere(c);
+  else if(t==='chair')build_chair(c);
+  else if(t==='table')build_table(c);
+  else if(t==='human')build_human(c);
+  else if(t==='pendulum'){hasOwnLoop=build_pendulum(c);}
+  else if(t==='bottle')build_bottle(c);
+  else if(t==='cup')build_cup(c);
+  else if(t==='laptop')build_laptop(c);
+  else if(t==='flatscreen')build_flatscreen(c);
+  else if(t==='phone')build_phone(c);
+  else if(t==='book')build_book(c);
+  else if(t==='plant')build_plant(c);
+  else if(t==='vase')build_vase(c);
+  else if(t==='paraboloid')build_paraboloid(c);
+  else if(t==='door')build_door(c);
+  else if(t==='fridge')build_fridge(c);
+  else if(t==='wheel')build_wheel(c);
+  else if(t==='car')build_car(c);
+  else if(t==='lamp')build_lamp(c);
+  else if(t==='refraction')build_refraction(c);
+  else build_sphere(c);
+
+  injectARLabels(data);
+  if(!hasOwnLoop) startRenderLoop();
+}
+
+function startRenderLoop(){
+  function loop(){
+    AID=requestAnimationFrame(loop);
+    // Inertia
+    if(!TS.a){
+      TS.vx*=.96;TS.vy*=.96;
+      TS.rx+=TS.vx*.08;
+      TS.ry+=TS.vy*.08;
+      if(Math.abs(TS.vx)<.001&&Math.abs(TS.vy)<.001){
+        TS.ry+=.003; // gentle auto-rotate
+      }
+    }
+    if(modelGroup){
+      modelGroup.rotation.y=TS.ry;
+      modelGroup.rotation.x=TS.rx;
+    }
+    C.position.z=3.5/TS.z;C.lookAt(0,.1,0);
+    R.render(S,C);
+    updateARLabels();
+  }
+  loop();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  AR-STYLE FLOATING LABELS
+// ══════════════════════════════════════════════════════════════
+function injectARLabels(data){
+  const container=document.getElementById('arLabels');
+  container.innerHTML='';
+  if(!data.model.hotspots)return;
+  data.model.hotspots.forEach((hs,i)=>{
+    const el=document.createElement('div');
+    el.className='ar-label hidden';
+    el.dataset.index=i;
+    const side=i%2===0?'right':'left';
+    el.innerHTML=side==='right'?
+      `<div class="ar-dot"></div><div class="ar-line"></div><div class="ar-tag"><div class="ar-tag-title">${hs.title}</div><div class="ar-tag-value">${hs.value}<span class="ar-tag-unit">${hs.unit}</span></div></div>`:
+      `<div class="ar-tag"><div class="ar-tag-title">${hs.title}</div><div class="ar-tag-value">${hs.value}<span class="ar-tag-unit">${hs.unit}</span></div></div><div class="ar-line left"></div><div class="ar-dot"></div>`;
+    container.appendChild(el);
+    setTimeout(()=>el.classList.remove('hidden'),300+i*150);
+  });
+}
+
+function updateARLabels(){
+  if(!_currentData||!_currentData.model.hotspots||!modelGroup||!C)return;
+  const wr=document.getElementById('tWrap');
+  const w=wr.clientWidth,h=wr.clientHeight;
+  const labels=document.querySelectorAll('.ar-label');
+  _currentData.model.hotspots.forEach((hs,i)=>{
+    if(!labels[i])return;
+    const v=new THREE.Vector3(hs.pos[0],hs.pos[1],hs.pos[2]);
+    // Apply model group rotation
+    v.applyEuler(new THREE.Euler(modelGroup.rotation.x,modelGroup.rotation.y,0,'XYZ'));
+    v.project(C);
+    const x=(v.x*.5+.5)*w;
+    const y=(-(v.y)*.5+.5)*h;
+    const side=i%2===0?'left':'right';
+    if(side==='left'){
+      labels[i].style.left=x+'px';
+      labels[i].style.top=y+'px';
+      labels[i].style.transform='translateY(-50%)';
+    }else{
+      labels[i].style.right=(w-x)+'px';
+      labels[i].style.top=y+'px';
+      labels[i].style.transform='translateY(-50%)';
+      labels[i].style.left='auto';
+    }
+    // Fade if behind
+    labels[i].style.opacity=v.z<1?'1':'.2';
+  });
+}
+
+// ══════════════════════════════════════════════════════════════
+//  DETECTION — Camera Recognition
+// ══════════════════════════════════════════════════════════════
+let tfModel=null;
+let curDet=null,secDets=[];
+let detecting=false;
+
+const video=document.getElementById('video');
+const cvD=document.getElementById('cvD');
+const ctx=cvD.getContext('2d');
+
+async function init(){
+  document.getElementById('perm').classList.add('gone');
+  chip('Avvio fotocamera…');loader(true,0);
+
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    video.srcObject=stream;
+    await new Promise(r=>video.onloadedmetadata=r);
+    resizeCv();
+  }catch(e){
+    chip('Fotocamera non disponibile');loader(true,100);
+    setTimeout(()=>loader(false),700);startDemo();return;
+  }
+
+  chip('Carico il modello AI…');loader(true,30);
+  document.getElementById('scanLine').classList.add('active');
+  try{
+    tfModel=await cocoSsd.load({base:'mobilenet_v2'});
+    loader(true,92);
+  }catch(e){
+    chip('Modello non disponibile');loader(true,100);
+    setTimeout(()=>loader(false),700);startDemo();return;
+  }
+  loader(true,100);setTimeout(()=>loader(false),600);
+  chip('Pronto — punta il dispositivo');
+  setTimeout(()=>{document.getElementById('chip').style.opacity='0';},3500);
+  initThree();
+  detectionLoop();
+}
+
+window.addEventListener('resize',()=>{resizeCv();resizeThree();});
+function resizeCv(){cvD.width=innerWidth;cvD.height=innerHeight;}
+
+async function detectionLoop(){
+  while(true){
+    await sleep(700);
+    if(video.readyState<2||detecting)continue;
+    detecting=true;
+    try{
+      const preds=await tfModel.detect(video,6,0.45);
+      process(preds);
+    }catch(_){}
+    detecting=false;
+  }
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function process(preds){
+  const found=[];
+  const seen=new Set();
+  for(const p of preds){
+    let cls=p.class.toLowerCase();
+    if(ALIAS[cls])cls=ALIAS[cls];
+    if(seen.has(cls))continue;
+    seen.add(cls);
+    const data=DB[cls];
+    if(!data)continue;
+    found.push({cls,score:p.score,bbox:p.bbox,data});
+  }
+  found.sort((a,b)=>b.score-a.score);
+  const primary=found[0]||null;
+  const secondary=found.slice(1,4);
+  drawBoxes(found,primary);
+  updatePills(primary,secondary);
+}
+
+function drawBoxes(found,primary){
+  ctx.clearRect(0,0,cvD.width,cvD.height);
+  if(!video.videoWidth)return;
+  const sx=cvD.width/video.videoWidth;
+  const sy=cvD.height/video.videoHeight;
+
+  found.forEach((det,idx)=>{
+    const isPrimary=idx===0;
+    const [bx,by,bw,bh]=det.bbox;
+    const x=bx*sx,y=by*sy,w=bw*sx,h=bh*sy,rr=12;
+    const stroke=isPrimary?'rgba(90,200,250,.85)':'rgba(255,255,255,.35)';
+    const lw=isPrimary?2:1;
+
+    ctx.shadowColor=isPrimary?stroke:'transparent';
+    ctx.shadowBlur=isPrimary?16:0;
+
+    // Rounded rect
+    ctx.beginPath();
+    ctx.moveTo(x+rr,y);ctx.lineTo(x+w-rr,y);ctx.quadraticCurveTo(x+w,y,x+w,y+rr);
+    ctx.lineTo(x+w,y+h-rr);ctx.quadraticCurveTo(x+w,y+h,x+w-rr,y+h);
+    ctx.lineTo(x+rr,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-rr);
+    ctx.lineTo(x,y+rr);ctx.quadraticCurveTo(x,y,x+rr,y);ctx.closePath();
+    ctx.fillStyle=isPrimary?'rgba(10,132,255,.04)':'rgba(255,255,255,.02)';
+    ctx.fill();
+    ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();
+    ctx.shadowBlur=0;
+
+    if(isPrimary){
+      // Corner brackets only — NO formula overlay (FIX)
+      const bl=20;ctx.strokeStyle=stroke;ctx.lineWidth=2.5;
+      [[x,y,bl,bl],[x+w,y,-bl,bl],[x,y+h,bl,-bl],[x+w,y+h,-bl,-bl]].forEach(([cx,cy,dx,dy])=>{
+        ctx.beginPath();ctx.moveTo(cx+dx,cy);ctx.lineTo(cx,cy);ctx.lineTo(cx,cy+dy);ctx.stroke();
+      });
+      // Scanning dots at corners
+      ctx.fillStyle='rgba(90,200,250,.9)';
+      [[x,y],[x+w,y],[x,y+h],[x+w,y+h]].forEach(([px,py])=>{
+        ctx.beginPath();ctx.arc(px,py,3,0,Math.PI*2);ctx.fill();
+      });
+    }
+
+    // Label pill
+    const lbl=det.data.icon+' '+det.data.label+(isPrimary?' · '+Math.round(det.score*100)+'%':'');
+    ctx.font=(isPrimary?'600':'500')+' 12px Inter,-apple-system,sans-serif';
+    const tw=ctx.measureText(lbl).width;
+    const lw2=tw+16,lh2=24,lx2=x,ly2=Math.max(4,y-lh2-6);
+    ctx.fillStyle=isPrimary?'rgba(10,132,255,.85)':'rgba(0,0,0,.55)';
+    ctx.beginPath();ctx.roundRect(lx2,ly2,lw2,lh2,8);ctx.fill();
+    ctx.fillStyle='#fff';ctx.fillText(lbl,lx2+8,ly2+16);
+  });
+}
+
+let _curData=null;
+
+function updatePills(primary,secondary){
+  const mp=document.getElementById('mainPill');
+  const sp=document.getElementById('secPills');
+  if(!primary){
+    mp.classList.remove('visible');sp.innerHTML='';_curData=null;return;
+  }
+  if(!_curData||_curData.label!==primary.data.label){
+    _curData=primary.data;
+    mp.style.animation='none';
+    requestAnimationFrame(()=>{mp.style.animation='';});
+  }
+  document.getElementById('pillIcon').textContent=primary.data.icon;
+  document.getElementById('pillLabel').textContent=primary.data.label;
+  document.getElementById('pillConf').textContent=Math.round(primary.score*100)+'%';
+  mp.classList.add('visible');
+  sp.innerHTML='';
+  secondary.forEach(det=>{
+    const el=document.createElement('div');
+    el.className='spill';
+    el.innerHTML=`${det.data.icon} ${det.data.label}`;
+    el.onclick=()=>openViewer(det.data,Math.round(det.score*100));
+    sp.appendChild(el);
+  });
+}
+
+function openFromPill(){
+  if(_curData)openViewer(_curData,parseInt(document.getElementById('pillConf').textContent));
+}
+
+// ══════════════════════════════════════════════════════════════
+//  VIEWER
+// ══════════════════════════════════════════════════════════════
+function openViewer(data,conf){
+  if(!R)initThree();
+  buildModel(data);
+  document.getElementById('sBody').innerHTML=sheetHTML(data,conf);
+  document.getElementById('viewer').classList.add('open');
+  document.getElementById('arHint').style.opacity='1';
+  setTimeout(()=>{document.getElementById('arHint').style.opacity='0';},4500);
+}
+
+function closeViewer(){
+  document.getElementById('viewer').classList.remove('open');
+  if(AID){cancelAnimationFrame(AID);AID=null;}
+  document.getElementById('arLabels').innerHTML='';
+  _currentData=null;
+}
+
+function sheetHTML(d,conf){
+  return `
+    <div class="stag">${d.subject}</div>
+    <div class="sname">${d.icon}&ensp;${d.label}</div>
+    <div class="stag2">${d.tagline}</div>
+    ${conf?`<div class="cbadge"><span class="cdot"></span>Rilevato con ${conf}% di accuratezza</div>`:''}
+    <div class="fblock">
+      <div class="fmain">${d.main}</div>
+      <div class="falt">${d.alt}</div>
+    </div>
+    <div class="sdiv"></div>
+    <div class="sttl">SPIEGAZIONE</div>
+    <div class="sdesc">${d.desc}</div>
+    ${d.fact?`<div class="sfact"><div class="sftext"><strong>💡 Lo sapevi?</strong> ${d.fact}</div></div>`:''}
+    <div class="sttl">VARIABILI</div>
+    <div class="vgrid">${d.vars.map(v=>`<div class="vi"><div class="vs">${v.s}</div><div class="vn">${v.n}</div></div>`).join('')}</div>
+    <div class="lbtn">→ Apri la lezione nell'app</div>
+  `;
+}
+
+// Swipe to close
+let _ty0=0;
+document.getElementById('vPanel').addEventListener('touchstart',e=>{_ty0=e.touches[0].clientY;},{passive:true});
+document.getElementById('vPanel').addEventListener('touchmove',e=>{
+  if(e.touches[0].clientY-_ty0>85)closeViewer();
+},{passive:true});
+
+// ══════════════════════════════════════════════════════════════
+//  DEMO MODE
+// ══════════════════════════════════════════════════════════════
+function startDemo(){
+  initThree();
+  const seq=["lamp","chair","bottle","clock","sports ball","vase","cup","bicycle","person","book"];
+  let i=0;
+  const show=()=>{
+    const data=DB[seq[i++%seq.length]];
+    const score=.88+Math.random()*.10;
+    _curData=data;
+    document.getElementById('pillIcon').textContent=data.icon;
+    document.getElementById('pillLabel').textContent=data.label;
+    document.getElementById('pillConf').textContent=Math.round(score*100)+'%';
+    document.getElementById('mainPill').classList.add('visible');
+  };
+  show();setInterval(show,5000);
+}
+
+// ══════════════════════════════════════════════════════════════
+//  HELPERS
+// ══════════════════════════════════════════════════════════════
+function goBack(){
+  if(document.referrer){history.back();return;}
+  if(window.history.length>1){history.back();return;}
+  const p=window.location.pathname;
+  window.location.href=window.location.origin+p.substring(0,p.lastIndexOf('/demo1'))+'/index.html';
+}
+function chip(msg){const e=document.getElementById('chip');e.textContent=msg;e.style.opacity='1';}
+function loader(on,pct){
+  document.getElementById('lbar').classList.toggle('on',on);
+  if(pct!=null)document.getElementById('lfill').style.width=pct+'%';
+}
+function checkOri(){
+  const l=innerWidth>innerHeight,s=Math.min(innerWidth,innerHeight)<500;
+  document.getElementById('rotOv').classList.toggle('show',l&&s);
+}
+window.addEventListener('resize',checkOri);
+window.addEventListener('orientationchange',checkOri);
+checkOri();
+</script>
+</body>
+</html>
